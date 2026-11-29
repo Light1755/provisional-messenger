@@ -98,6 +98,7 @@ class _ConversationScreenState extends State<ConversationScreen>
   ChatMessage? _replyTarget;
   bool _polling = false;
   int _messageRequest = 0;
+  final Set<String> _reactionRefreshes = <String>{};
   DateTime? _lastReadThrough;
   bool _pendingRead = false;
   bool _readInFlight = false;
@@ -238,13 +239,13 @@ class _ConversationScreenState extends State<ConversationScreen>
           event: PostgresChangeEvent.insert,
           schema: 'public',
           table: 'message_reactions',
-          callback: (_) => _scheduleMessageSync(),
+          callback: (payload) => _onReactionChanged(payload.newRecord),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.delete,
           schema: 'public',
           table: 'message_reactions',
-          callback: (_) => _scheduleMessageSync(),
+          callback: (payload) => _onReactionChanged(payload.oldRecord),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.update,
@@ -698,6 +699,55 @@ class _ConversationScreenState extends State<ConversationScreen>
       }
     }
     setState(() => _messages = merged);
+  }
+
+  void _onReactionChanged(Map<String, dynamic> record) {
+    if (!mounted || _ended) return;
+    final messageId = record['message_id']?.toString();
+    if (messageId == null) return;
+    for (final message in _messages) {
+      if (message.id == messageId) {
+        unawaited(_refreshReactions(message));
+        return;
+      }
+    }
+  }
+
+  Future<void> _refreshReactions(ChatMessage message) async {
+    if (!_reactionRefreshes.add(message.id)) return;
+    try {
+      // The target is the newest row before this timestamp/UUID cursor, so it
+      // can be fetched even when the reader has loaded older pages.
+      final rows = await _app.api.getMessages(
+        _conversationId,
+        before: message.createdAt.add(const Duration(microseconds: 1)),
+        beforeId: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+        limit: 200,
+      );
+      if (!mounted || _ended) return;
+      ChatMessage? refreshed;
+      for (final row in rows) {
+        if (row.id == message.id) {
+          refreshed = row;
+          break;
+        }
+      }
+      if (refreshed == null) return;
+      final index = _messages.indexWhere((item) => item.id == message.id);
+      if (index < 0) return;
+      final current = _messages[index];
+      final updated = current.copyWith(
+        reactions: refreshed.reactions,
+        isRead: refreshed.isRead,
+      );
+      setState(() {
+        _messages = [..._messages]..[index] = updated;
+      });
+    } catch (_) {
+      _scheduleMessageSync();
+    } finally {
+      _reactionRefreshes.remove(message.id);
+    }
   }
 
   void _onPartnerReadReceipt(Map<String, dynamic> record) {
@@ -1156,7 +1206,7 @@ class _ConversationScreenState extends State<ConversationScreen>
         await _app.api.addReaction(message.id, emoji);
       }
       if (!mounted || _ended) return;
-      unawaited(_fetchMessages());
+      unawaited(_refreshReactions(message));
     } catch (e) {
       if (mounted) showAppSnack(context, _messageFor(e), error: true);
     }
