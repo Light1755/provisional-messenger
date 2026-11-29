@@ -181,7 +181,7 @@ supabase/
 .github/workflows/                  CI, Pages deploy, Supabase keep-alive
 ```
 
-`supabase/setup.sql` and `migrations/20261124000000_init.sql` are byte-identical for fresh projects. `migrations/20261126000000_fixes.sql` is the idempotent update for projects installed from the first release; it re-runs the current installer.
+`supabase/setup.sql` and `migrations/20261124000000_init.sql` are the complete installer for fresh projects. For an existing project managed with migrations, apply pending files in timestamp order. `migrations/20261126000000_fixes.sql` updates projects installed from the first release; the later messaging and inactivity migrations add those features. `migrations/20261129180000_presence_privacy.sql` removes direct table access to presence metadata; the updated full installer already includes that restriction.
 
 ## Limits
 
