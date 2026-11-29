@@ -170,9 +170,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     } on ApiException catch (e) {
       final raw = e.raw?.toLowerCase() ?? '';
       if (e.code == 'orphan_session' || raw.contains('profiles_id_fkey')) {
-        // The saved session outlived its anonymous auth user. Drop it and try
-        // once with a fresh user so the user does not have to restart.
-        if (!await _renewSession()) rethrow;
+        // The profile insert failed its auth.users foreign key, so this
+        // onboarding session has no recoverable profile. Replace only this
+        // confirmed orphaned identity; never do this for a transient refresh.
+        if (!await _replaceOrphanedSession()) rethrow;
         if (_disposed) throw StateError('AppState disposed');
         profile = await api.createProfile(username);
       } else if (raw.contains('profile_exists') || raw.contains('username_taken')) {
@@ -349,6 +350,21 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
           'session could not be created. ${_messageFor(e)}';
     }
     _safeNotify();
+  }
+
+  /// Replaces an anonymous session only after create_profile has proved
+  /// that its auth.users row is missing. This is safe in onboarding because
+  /// no profile exists to preserve for that orphaned user id.
+  Future<bool> _replaceOrphanedSession() async {
+    if (_disposed) return false;
+    try {
+      await client.auth.signOut();
+      if (_disposed) return false;
+      await client.auth.signInAnonymously();
+      return client.auth.currentSession != null;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Refreshes the persisted session without discarding it.
