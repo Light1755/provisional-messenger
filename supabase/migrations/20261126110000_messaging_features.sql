@@ -129,16 +129,14 @@ create policy message_reactions_select on public.message_reactions
 for select to authenticated
 using (public.can_access_message(message_id));
 
--- Presence is only an opaque user id and a timestamp.
+-- Presence is only exposed through get_partner_presence(), which verifies
+-- membership in the requested live conversation. Direct table reads would let
+-- every authenticated user enumerate all anonymous user ids and last-seen times.
 drop policy if exists user_presence_select on public.user_presence;
-create policy user_presence_select on public.user_presence
-for select to authenticated
-using (true);
 
 revoke all on public.message_reactions from anon, authenticated;
 revoke all on public.user_presence from anon, authenticated;
 grant select on public.message_reactions to authenticated;
-grant select on public.user_presence to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 4. Sending RPCs (old signatures dropped first, no overloads)
@@ -175,6 +173,12 @@ begin
   if not public.is_conversation_member(p_conversation_id) then
     raise exception 'conversation_not_found' using errcode = 'P0002';
   end if;
+
+  -- Serialize sends across both participants so per-chat row and byte caps
+  -- cannot be exceeded by simultaneous text and attachment requests.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_conversation_id::text, 1)
+  );
 
   if v_body is null or length(v_body) = 0 then
     raise exception 'empty_message' using errcode = '22023';
@@ -282,6 +286,12 @@ begin
   if not public.is_conversation_member(p_conversation_id) then
     raise exception 'conversation_not_found' using errcode = 'P0002';
   end if;
+
+  -- Serialize sends across both participants so per-chat row and byte caps
+  -- cannot be exceeded by simultaneous text and attachment requests.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_conversation_id::text, 1)
+  );
 
   -- Replies must point at a live message in this same conversation.
   if p_reply_to_id is not null and not exists (
@@ -686,6 +696,10 @@ declare
 begin
   if v_uid is null then
     raise exception 'not_authenticated' using errcode = '28000';
+  end if;
+
+  if not exists (select 1 from public.profiles where id = v_uid) then
+    raise exception 'profile_not_found' using errcode = 'P0002';
   end if;
 
   insert into public.user_presence (user_id, last_seen)

@@ -125,6 +125,7 @@ class _NavItem extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Expanded(
       child: Semantics(
+        key: ValueKey('nav-${label.toLowerCase()}'),
         button: true,
         selected: selected,
         label: label,

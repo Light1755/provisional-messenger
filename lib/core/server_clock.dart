@@ -1,30 +1,54 @@
-/// Wall clock corrected by timestamps returned from the server.
+/// Server-synchronized clock for expiry and message timestamps.
 ///
-/// Device clocks can be wrong by hours or days. Expiry must follow the server,
-/// so every RPC that returns `server_now` feeds this clock. Between responses,
-/// the device's monotonic progress is used on top of the last known offset.
+/// Before the first server sample, the device clock is used as a fallback.
+/// After synchronization, time advances from the last server timestamp using
+/// a monotonic elapsed-time source, so wall-clock changes cannot move expiry
+/// timers forwards or backwards.
 class ServerClock {
-  ServerClock({DateTime Function()? localNow})
-      : _localNow = localNow ?? DateTime.now;
+  ServerClock({
+    DateTime Function()? localNow,
+    Duration Function()? monotonicNow,
+  })  : _localNow = localNow ?? DateTime.now,
+        _monotonicNow = monotonicNow;
 
   final DateTime Function() _localNow;
-  Duration _offset = Duration.zero;
+  final Duration Function()? _monotonicNow;
+  final Stopwatch _stopwatch = Stopwatch();
+
+  DateTime? _serverAnchorUtc;
+  Duration? _monotonicAnchor;
   bool _hasSample = false;
 
-  DateTime nowUtc() => _localNow().toUtc().add(_offset);
+  Duration get _elapsed => _monotonicNow?.call() ?? _stopwatch.elapsed;
+
+  DateTime nowUtc() {
+    if (!_hasSample) return _localNow().toUtc();
+
+    final serverAnchor = _serverAnchorUtc!;
+    final monotonicAnchor = _monotonicAnchor!;
+    return serverAnchor.add(_elapsed - monotonicAnchor);
+  }
 
   DateTime now() => nowUtc().toLocal();
 
-  /// Adopts the server's current time. Out-of-order responses are harmless:
-  /// each sample is a fresh observation, not an accumulated adjustment.
+  /// Adopts a server timestamp without allowing delayed responses to move
+  /// an already-synchronized clock backwards.
   void observe(DateTime serverNow) {
-    final sample = serverNow.toUtc().difference(_localNow().toUtc());
-    _offset = sample;
+    final sampleUtc = serverNow.toUtc();
+    if (_hasSample && sampleUtc.isBefore(nowUtc())) return;
+
+    _serverAnchorUtc = sampleUtc;
+    _monotonicAnchor = _elapsed;
     _hasSample = true;
+    if (!_stopwatch.isRunning && _monotonicNow == null) {
+      _stopwatch.start();
+    }
   }
 
+  /// Clears the server sample. The device clock is used until the next sample.
   void reset() {
-    _offset = Duration.zero;
+    _serverAnchorUtc = null;
+    _monotonicAnchor = null;
     _hasSample = false;
   }
 

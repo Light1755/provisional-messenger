@@ -475,6 +475,84 @@ class ChatMessage {
     status: status ?? this.status,
     localBytes: localBytes ?? this.localBytes,
   );
+
+  /// Applies a Realtime UPDATE row to an already-loaded message. Unlike
+  /// [copyWith], this can clear content when the server sends a tombstone.
+  ChatMessage mergeServerUpdate(Map<String, dynamic> record) {
+    final serverDeletedAt = _tryDate(record['deleted_at']);
+    final nextDeletedAt = serverDeletedAt ?? deletedAt;
+    final deleted = nextDeletedAt != null;
+
+    return ChatMessage(
+      id: id,
+      conversationId: conversationId,
+      senderId: senderId,
+      senderUsername: senderUsername,
+      senderAccent: senderAccent,
+      kind: kind,
+      body: deleted ? null : (record['body'] as String? ?? body),
+      attachmentName: deleted
+          ? null
+          : (record['attachment_name'] as String? ?? attachmentName),
+      attachmentMime: deleted
+          ? null
+          : (record['attachment_mime'] as String? ?? attachmentMime),
+      attachmentSize: deleted
+          ? null
+          : ((record['attachment_size'] as num?)?.toInt() ?? attachmentSize),
+      durationMs: deleted
+          ? null
+          : ((record['duration_ms'] as num?)?.toInt() ?? durationMs),
+      clientId: clientId,
+      createdAt: createdAt,
+      isMine: isMine,
+      localBytes: deleted ? null : localBytes,
+      isRead: isRead,
+      status: status,
+      replyToId: replyToId,
+      replyToBody: replyToBody,
+      replyToKind: replyToKind,
+      replyToSenderId: replyToSenderId,
+      replyToSenderUsername: replyToSenderUsername,
+      editedAt: _tryDate(record['edited_at']) ?? editedAt,
+      deletedAt: nextDeletedAt,
+      deliveredAt: _tryDate(record['delivered_at']) ?? deliveredAt,
+      reactions: reactions,
+    );
+  }
+
+  /// Refreshes the quote metadata when the message being replied to changes.
+  ChatMessage mergeReplyTarget(ChatMessage target) {
+    if (replyToId != target.id) return this;
+    return ChatMessage(
+      id: id,
+      conversationId: conversationId,
+      senderId: senderId,
+      senderUsername: senderUsername,
+      senderAccent: senderAccent,
+      kind: kind,
+      body: body,
+      attachmentName: attachmentName,
+      attachmentMime: attachmentMime,
+      attachmentSize: attachmentSize,
+      durationMs: durationMs,
+      clientId: clientId,
+      createdAt: createdAt,
+      isMine: isMine,
+      localBytes: localBytes,
+      isRead: isRead,
+      status: status,
+      replyToId: replyToId,
+      replyToBody: target.isDeleted ? null : target.body,
+      replyToKind: target.kind.dbValue,
+      replyToSenderId: target.senderId,
+      replyToSenderUsername: target.senderUsername,
+      editedAt: editedAt,
+      deletedAt: deletedAt,
+      deliveredAt: deliveredAt,
+      reactions: reactions,
+    );
+  }
 }
 
 class AttachmentPayload {

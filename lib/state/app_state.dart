@@ -170,9 +170,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     } on ApiException catch (e) {
       final raw = e.raw?.toLowerCase() ?? '';
       if (e.code == 'orphan_session' || raw.contains('profiles_id_fkey')) {
-        // The saved session outlived its anonymous auth user. Drop it and try
-        // once with a fresh user so the user does not have to restart.
-        if (!await _renewSession()) rethrow;
+        // The profile insert failed its auth.users foreign key, so this
+        // onboarding session has no recoverable profile. Replace only this
+        // confirmed orphaned identity; never do this for a transient refresh.
+        if (!await _replaceOrphanedSession()) rethrow;
         if (_disposed) throw StateError('AppState disposed');
         profile = await api.createProfile(username);
       } else if (raw.contains('profile_exists') || raw.contains('username_taken')) {
@@ -351,6 +352,21 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _safeNotify();
   }
 
+  /// Replaces an anonymous session only after create_profile has proved
+  /// that its auth.users row is missing. This is safe in onboarding because
+  /// no profile exists to preserve for that orphaned user id.
+  Future<bool> _replaceOrphanedSession() async {
+    if (_disposed) return false;
+    try {
+      await client.auth.signOut();
+      if (_disposed) return false;
+      await client.auth.signInAnonymously();
+      return client.auth.currentSession != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Refreshes the persisted session without discarding it.
   ///
   /// A transient failure, an expired access token, or a temporary network
@@ -395,12 +411,34 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
+  /// Clears local state after the inactivity job has released this profile.
+  /// The anonymous auth session can remain valid so the user may claim a new
+  /// username on the same device.
+  void _handleProfileExpired() {
+    if (_disposed || _me == null) return;
+    _me = null;
+    _conversationRequest++;
+    _conversations = const [];
+    _loadingConversations = false;
+    _conversationsError = null;
+    _presenceById.clear();
+    _teardownLive();
+    _status = AppStatus.needsProfile;
+    _errorMessage = null;
+    _sessionUnusable = false;
+    _safeNotify();
+  }
+
   Future<void> _touchPresence() async {
     if (_disposed || _me == null) return;
     try {
       await api.touchPresence();
+    } on ApiException catch (e) {
+      if (e.code == 'profile_not_found') {
+        _handleProfileExpired();
+      }
     } catch (_) {
-      // Keep the last known profile and session untouched.
+      // Keep the last known profile and session untouched on network failures.
     }
   }
 
@@ -505,11 +543,44 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
+  /// Re-check the profile on resume because the server releases profiles
+  /// after 48 hours without presence. A suspended app may not run its periodic
+  /// heartbeat, so it must not keep showing a profile the server has removed.
+  Future<void> _resumeFromBackground() async {
+    if (_disposed || !isReady) return;
+
+    try {
+      final profile = await api.getMyProfile();
+      if (_disposed) return;
+      if (profile == null) {
+        _handleProfileExpired();
+        return;
+      }
+      _me = profile;
+    } on ApiException catch (e) {
+      if (_disposed) return;
+      if (Api.isDefiniteSessionError(e)) {
+        _status = AppStatus.error;
+        _errorMessage = _messageFor(e);
+        _sessionUnusable = true;
+        _safeNotify();
+        await initialize();
+        return;
+      }
+      // A transient network failure must not discard the local profile.
+    } catch (_) {
+      // Profile validation is best-effort while the network is unavailable.
+    }
+
+    if (_disposed || !isReady) return;
+    await _touchPresence();
+    await refreshConversations(silent: true);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && isReady) {
-      unawaited(_touchPresence());
-      unawaited(refreshConversations(silent: true));
+      unawaited(_resumeFromBackground());
     }
   }
 

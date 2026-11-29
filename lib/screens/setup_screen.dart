@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/env.dart';
 import '../core/supabase_key.dart';
 import '../core/theme.dart';
 import '../data/api.dart';
@@ -50,11 +51,9 @@ class _SetupScreenState extends State<SetupScreen> {
     final key = _keyController.text.trim();
 
     String? problem;
-    final uri = Uri.tryParse(url);
-    if (uri == null ||
-        !(uri.scheme == 'https' || uri.scheme == 'http') ||
-        uri.host.isEmpty) {
-      problem = 'Enter the full Project URL, like https://abcde.supabase.co';
+    if (!isValidSupabaseProjectUrl(url)) {
+      problem = 'Enter a valid HTTPS Supabase Project URL, like '
+          'https://abcde.supabase.co';
     } else if (key.length < 20) {
       problem = 'Paste the anon public key from Supabase.';
     } else if (isServerOnlySupabaseKey(key)) {

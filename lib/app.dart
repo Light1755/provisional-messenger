@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/env.dart';
 import 'core/supabase_key.dart';
 import 'core/theme.dart';
 import 'data/api.dart';
@@ -74,6 +75,12 @@ class _ProvisionalAppState extends State<ProvisionalApp> {
   }
 
   Future<AppState> _openClient(String url, String key) async {
+    if (!isValidSupabaseProjectUrl(url)) {
+      throw ApiException(
+        'Use a valid HTTPS Supabase Project URL, such as '
+        'https://your-project.supabase.co.',
+      );
+    }
     if (isServerOnlySupabaseKey(key)) {
       throw ApiException(
         'This app was configured with a server-only Supabase key. That key '

@@ -1,6 +1,6 @@
 # Privacy notice
 
-Effective 25 November 2026
+Effective 29 November 2026
 
 Provisional Messenger is a two-person messenger where conversations expire or are burned. This notice describes the data handled by the app and by the services it uses. It applies to the self-hosted code in this repository. Whoever deploys a copy is responsible for that deployment and should publish their own contact details.
 
@@ -20,6 +20,8 @@ When you create a profile:
 - a random Supabase anonymous user ID;
 - your username and avatar color;
 - the profile creation time.
+
+When the app is active, it also updates a presence timestamp (the anonymous user ID and last-seen time). The app exposes that timestamp only to the other member of a live conversation; direct client reads of the presence table are revoked. The presence row is deleted when the profile is burned or removed by inactivity cleanup.
 
 When you start a conversation:
 
@@ -54,7 +56,7 @@ Burning a conversation deletes its row immediately. Foreign-key cascades delete 
 
 When a timer reaches zero, the app blocks access at `expires_at`. A database job deletes expired conversations every minute. The small gap between the timer and the job is why the app says "within about a minute."
 
-Burning a profile deletes every conversation you belong to, then your profile row. It then attempts to delete the underlying anonymous auth user. If the database role cannot delete that auth row, an opaque user ID with no username, profile, messages, or attachments may remain. It cannot be used to sign back into the burned profile.
+Burning a profile deletes every conversation you belong to, the profile row, and its last-seen presence metadata. It then attempts to delete the underlying anonymous auth user. If the database role cannot delete that auth row, an opaque user ID with no username, profile, messages, or attachments may remain. It cannot be used to sign back into the burned profile.
 
 Deletion is not a forensic erasure guarantee. Supabase backups, write-ahead logs, request logs, and temporary storage may keep copies until those systems rotate or are overwritten. The app cannot delete copies that another person already saved, screenshots, notification previews, or operating-system backups.
 

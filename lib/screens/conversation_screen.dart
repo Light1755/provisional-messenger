@@ -98,6 +98,8 @@ class _ConversationScreenState extends State<ConversationScreen>
   ChatMessage? _replyTarget;
   bool _polling = false;
   int _messageRequest = 0;
+  final Set<String> _reactionRefreshes = <String>{};
+  final Set<String> _reactionRefreshPending = <String>{};
   DateTime? _lastReadThrough;
   bool _pendingRead = false;
   bool _readInFlight = false;
@@ -221,8 +223,8 @@ class _ConversationScreenState extends State<ConversationScreen>
           ),
           callback: (payload) => _onIncomingMessage(payload.newRecord),
         )
-        // Edits and soft-deletes arrive as UPDATEs. A full sync keeps the new
-        // body/tombstone and reacted rows consistent without guessing columns.
+        // Apply edits and tombstones directly, including to older loaded pages
+        // that are outside the latest server page.
         .onPostgresChanges(
           event: PostgresChangeEvent.update,
           schema: 'public',
@@ -232,19 +234,19 @@ class _ConversationScreenState extends State<ConversationScreen>
             column: 'conversation_id',
             value: _conversationId,
           ),
-          callback: (payload) => _scheduleMessageSync(),
+          callback: (payload) => _onUpdatedMessage(payload.newRecord),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.insert,
           schema: 'public',
           table: 'message_reactions',
-          callback: (_) => _scheduleMessageSync(),
+          callback: (payload) => _onReactionChanged(payload.newRecord),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.delete,
           schema: 'public',
           table: 'message_reactions',
-          callback: (_) => _scheduleMessageSync(),
+          callback: (payload) => _onReactionChanged(payload.oldRecord),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.update,
@@ -304,7 +306,7 @@ class _ConversationScreenState extends State<ConversationScreen>
             // Our own read receipt write must not trigger a sync, otherwise
             // two open clients can bounce reads back and forth forever.
             if (payload.newRecord['user_id'] != myId) {
-              _scheduleMessageSync();
+              _onPartnerReadReceipt(payload.newRecord);
             }
           },
         )
@@ -492,14 +494,23 @@ class _ConversationScreenState extends State<ConversationScreen>
         for (final message in _messages)
           if (message.localBytes != null) message.id: message.localBytes!,
       };
-      final merged = list
-          .map(
-            (message) => message.localBytes == null &&
-                    cached.containsKey(message.id)
-                ? message.copyWith(localBytes: cached[message.id])
-                : message,
-          )
-          .toList(growable: true);
+      final alreadyRead = <String>{
+        for (final message in _messages)
+          if (message.isRead) message.id,
+      };
+      final merged = list.map((message) {
+        var current = message;
+        final bytes = cached[message.id];
+        if (current.localBytes == null && bytes != null) {
+          current = current.copyWith(localBytes: bytes);
+        }
+        // Read receipts are monotonic; a fetch started before the receipt
+        // event must not downgrade a message already marked read locally.
+        if (!current.isRead && alreadyRead.contains(message.id)) {
+          current = current.copyWith(isRead: true);
+        }
+        return current;
+      }).toList(growable: true);
 
       // Keep optimistic sends that the server does not know about yet.
       for (final pending in _messages) {
@@ -662,6 +673,159 @@ class _ConversationScreenState extends State<ConversationScreen>
     if (nearBottom) _scrollToBottom();
     _requestRead(message.createdAt);
     HapticFeedback.lightImpact();
+  }
+
+  void _onUpdatedMessage(Map<String, dynamic> record) {
+    if (!mounted || _ended) return;
+    final id = record['id']?.toString();
+    if (id == null) {
+      _scheduleMessageSync();
+      return;
+    }
+
+    final index = _messages.indexWhere((message) => message.id == id);
+    if (index < 0) {
+      // The target may be outside the loaded pages while one of its replies is
+      // visible. Update those cached previews directly before the page sync.
+      final me = _app.me;
+      if (me != null) {
+        final target = ChatMessage.fromRecord(
+          record,
+          myId: me.id,
+          myUsername: me.username,
+          myAccent: me.accent,
+          partnerUsername:
+              _detail?.partnerUsername ?? widget.partnerUsername ?? '',
+          partnerAccent: _detail?.partnerAccent ?? widget.partnerAccent,
+        );
+        var changed = false;
+        final merged = _messages.map((message) {
+          if (message.replyToId != id) return message;
+          changed = true;
+          return message.mergeReplyTarget(target);
+        }).toList(growable: false);
+        if (changed) setState(() => _messages = merged);
+      }
+      _scheduleMessageSync();
+      return;
+    }
+
+    final updated = _messages[index].mergeServerUpdate(record);
+    _applyMessageUpdate(updated);
+  }
+
+  void _applyMessageUpdate(ChatMessage updated) {
+    final index = _messages.indexWhere((message) => message.id == updated.id);
+    if (index < 0) return;
+    final merged = [..._messages];
+    for (var i = 0; i < merged.length; i++) {
+      if (i == index) {
+        merged[i] = updated;
+      } else {
+        merged[i] = merged[i].mergeReplyTarget(updated);
+      }
+    }
+    setState(() => _messages = merged);
+  }
+
+  void _onReactionChanged(Map<String, dynamic> record) {
+    if (!mounted || _ended) return;
+    final messageId = record['message_id']?.toString();
+    if (messageId == null) {
+      _scheduleMessageSync();
+      return;
+    }
+    for (final message in _messages) {
+      if (message.id == messageId) {
+        if (_reactionRefreshes.contains(messageId)) {
+          _reactionRefreshPending.add(messageId);
+        } else {
+          unawaited(_refreshReactions(message));
+        }
+        return;
+      }
+    }
+  }
+
+  Future<void> _refreshReactions(ChatMessage message) async {
+    if (!_reactionRefreshes.add(message.id)) return;
+    try {
+      // The target is the newest row before this timestamp/UUID cursor, so it
+      // can be fetched even when the reader has loaded older pages.
+      final rows = await _app.api.getMessages(
+        _conversationId,
+        before: message.createdAt.add(const Duration(microseconds: 1)),
+        beforeId: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+        limit: 200,
+      );
+      if (!mounted || _ended) return;
+      ChatMessage? refreshed;
+      for (final row in rows) {
+        if (row.id == message.id) {
+          refreshed = row;
+          break;
+        }
+      }
+      if (refreshed == null) return;
+      final index = _messages.indexWhere((item) => item.id == message.id);
+      if (index < 0) return;
+      final current = _messages[index];
+      final updated = current.copyWith(
+        reactions: refreshed.reactions,
+        // A concurrent read receipt is monotonic; a stale reaction fetch must
+        // never downgrade a message that the UI already marked as read.
+        isRead: current.isRead || refreshed.isRead,
+      );
+      setState(() {
+        _messages = [..._messages]..[index] = updated;
+      });
+    } catch (_) {
+      _scheduleMessageSync();
+    } finally {
+      _reactionRefreshes.remove(message.id);
+      if (_reactionRefreshPending.remove(message.id) && mounted && !_ended) {
+        for (final current in _messages) {
+          if (current.id == message.id) {
+            unawaited(_refreshReactions(current));
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  void _onPartnerReadReceipt(Map<String, dynamic> record) {
+    if (!mounted || _ended) return;
+    final raw = record['last_read_at'];
+    final parsed = DateTime.tryParse(raw?.toString() ?? '');
+    if (parsed == null) {
+      _scheduleMessageSync();
+      return;
+    }
+
+    final readThrough = parsed.toLocal();
+    var changed = false;
+    var needsSync = false;
+    final updated = _messages.map((message) {
+      final settled = message.status == MessageStatus.sent ||
+          message.status == MessageStatus.delivered;
+      final coveredByReceipt = message.isMine &&
+          !message.isDeleted &&
+          !message.createdAt.isAfter(readThrough);
+      if (coveredByReceipt && !settled) {
+        // A read receipt can beat the local send acknowledgement. Reconcile
+        // after the pending message receives its server id/status.
+        needsSync = true;
+      }
+      if (coveredByReceipt && settled && !message.isRead) {
+        changed = true;
+        return message.copyWith(isRead: true);
+      }
+      return message;
+    }).toList(growable: false);
+
+    if (changed) setState(() => _messages = updated);
+    if (needsSync) _scheduleMessageSync();
   }
 
   void _onConversationRecord(Map<String, dynamic> record) {
@@ -1016,11 +1180,18 @@ class _ConversationScreenState extends State<ConversationScreen>
     controller.dispose();
     if (result == null || !mounted || _ended) return;
     try {
-      await _app.api.editMessage(message.id, result);
+      final serverMessage = await _app.api.editMessage(message.id, result);
       if (!mounted || _ended) return;
+      final current = _messages.firstWhere(
+        (item) => item.id == message.id,
+        orElse: () => message,
+      );
+      _applyMessageUpdate(current.mergeServerUpdate({
+        'id': message.id,
+        'body': serverMessage.body,
+        'edited_at': serverMessage.editedAt?.toUtc().toIso8601String(),
+      }));
       showAppSnack(context, 'Message edited.');
-      // Re-fetch carries edited_at and the new body from the server row.
-      unawaited(_fetchMessages());
     } catch (e) {
       if (mounted) showAppSnack(context, _messageFor(e), error: true);
     }
@@ -1031,8 +1202,20 @@ class _ConversationScreenState extends State<ConversationScreen>
     try {
       await _app.api.deleteMessage(message.id);
       if (!mounted || _ended) return;
+      final current = _messages.firstWhere(
+        (item) => item.id == message.id,
+        orElse: () => message,
+      );
+      _applyMessageUpdate(current.mergeServerUpdate({
+        'id': message.id,
+        'body': null,
+        'attachment_name': null,
+        'attachment_mime': null,
+        'attachment_size': null,
+        'duration_ms': null,
+        'deleted_at': serverClock.now().toUtc().toIso8601String(),
+      }));
       showAppSnack(context, 'Message deleted.');
-      unawaited(_fetchMessages());
     } catch (e) {
       if (mounted) showAppSnack(context, _messageFor(e), error: true);
     }
@@ -1086,7 +1269,7 @@ class _ConversationScreenState extends State<ConversationScreen>
         await _app.api.addReaction(message.id, emoji);
       }
       if (!mounted || _ended) return;
-      unawaited(_fetchMessages());
+      unawaited(_refreshReactions(message));
     } catch (e) {
       if (mounted) showAppSnack(context, _messageFor(e), error: true);
     }

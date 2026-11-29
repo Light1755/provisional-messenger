@@ -32,3 +32,15 @@ class Env {
   static bool get hasBakedConfig =>
       supabaseUrl.trim().isNotEmpty && supabaseAnonKey.trim().isNotEmpty;
 }
+
+/// Supabase client traffic carries an anonymous session token, so the project
+/// endpoint must use HTTPS. Reject credentials, query strings, fragments, and
+/// non-root paths to avoid accidentally persisting a malformed API base URL.
+bool isValidSupabaseProjectUrl(String raw) {
+  final uri = Uri.tryParse(raw.trim());
+  if (uri == null || uri.scheme.toLowerCase() != 'https' || uri.host.isEmpty) {
+    return false;
+  }
+  if (uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment) return false;
+  return uri.path.isEmpty || uri.path == '/';
+}
