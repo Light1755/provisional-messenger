@@ -51,7 +51,7 @@ class ConversationScreen extends StatefulWidget {
 class _ConversationScreenState extends State<ConversationScreen>
     with WidgetsBindingObserver {
   final _composer = TextEditingController();
-  final _composerFocus = FocusNode();
+  late final FocusNode _composerFocus;
   final _scroll = ScrollController();
   final _player = AudioPlayer();
   final _recorder = VoiceRecorder();
@@ -111,6 +111,7 @@ class _ConversationScreenState extends State<ConversationScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _composerFocus = FocusNode(onKeyEvent: _onComposerKeyEvent);
     _scroll.addListener(_onScroll);
     _playerStateSub = _player.playerStateStream.listen((state) {
       if (!mounted) return;
@@ -409,6 +410,20 @@ class _ConversationScreenState extends State<ConversationScreen>
     _partnerTypingTimer = Timer(const Duration(seconds: 4), () {
       if (mounted && !_ended) setState(() => _partnerTyping = false);
     });
+  }
+
+  KeyEventResult _onComposerKeyEvent(FocusNode node, KeyEvent event) {
+    if (_burning || event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.enter && key != LogicalKeyboardKey.numpadEnter) {
+      return KeyEventResult.ignored;
+    }
+    // Shift+Enter inserts a newline; plain Enter sends.
+    if (HardwareKeyboard.instance.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    unawaited(_sendText());
+    return KeyEventResult.handled;
   }
 
   void _onComposerChanged(String text) {
@@ -2441,6 +2456,10 @@ class _ConversationScreenState extends State<ConversationScreen>
                   controller: _composer,
                   focusNode: _composerFocus,
                   onChanged: _onComposerChanged,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) {
+                    if (canType) unawaited(_sendText());
+                  },
                   enabled: canType,
                   minLines: 1,
                   maxLines: 5,
