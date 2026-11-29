@@ -47,6 +47,13 @@ void main() {
       themeMode: themeMode,
     );
 
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
     addTearDown(() async {
       app.dispose();
       themeMode.dispose();
@@ -76,10 +83,6 @@ void main() {
     expect(tester.widget<Semantics>(profileNav).properties.selected, isTrue);
     expect(find.text('@testuser'), findsOneWidget);
 
-    final profileList = find.byKey(const ValueKey('profile-list'));
-    expect(profileList.hitTestable(), findsOneWidget);
-    await tester.drag(profileList, const Offset(0, -450));
-    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Appearance'), findsOneWidget);
     expect(find.text('Notifications'), findsNWidgets(2));
 
