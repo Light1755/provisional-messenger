@@ -680,9 +680,15 @@ class _ConversationScreenState extends State<ConversationScreen>
     }
 
     final updated = _messages[index].mergeServerUpdate(record);
-    setState(() {
-      _messages = [..._messages]..[index] = updated;
-    });
+    final merged = [..._messages];
+    for (var i = 0; i < merged.length; i++) {
+      if (i == index) {
+        merged[i] = updated;
+      } else {
+        merged[i] = merged[i].mergeReplyTarget(updated);
+      }
+    }
+    setState(() => _messages = merged);
   }
 
   void _onConversationRecord(Map<String, dynamic> record) {
