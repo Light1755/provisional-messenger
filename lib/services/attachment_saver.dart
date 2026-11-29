@@ -1,5 +1,7 @@
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/foundation.dart';
+import 'package:permission_handler/permission_handler.dart';
+
 /// Saves a downloaded attachment somewhere the user can keep it.
 ///
 /// This is intentionally outside the burn model: once the user saves a copy to
@@ -15,11 +17,17 @@ class AttachmentSaver {
     final safeMime = mime.trim().isEmpty ? 'application/octet-stream' : mime;
     final safeName = _safeBaseName(name);
     final extension = _extensionOf(name, safeMime);
+    final lowerMime = safeMime.toLowerCase();
 
-    if (!kIsWeb &&
-        safeMime.startsWith('image/') &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS)) {
+    const isWeb = kIsWeb;
+    final isAndroid = !isWeb && defaultTargetPlatform == TargetPlatform.android;
+    final isIOS = !isWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final isImage = lowerMime.startsWith('image/');
+    final isVideo = lowerMime.startsWith('video/');
+
+    // On Android, images go to Pictures/ and videos to Movies/; on iOS, use the
+    // Photos library. Saving an image/video must not stop at app-private storage.
+    if ((isAndroid || isIOS) && (isImage || isVideo)) {
       try {
         await FileSaver.instance.saveToGallery(
           name: safeName,
@@ -28,10 +36,38 @@ class AttachmentSaver {
           mimeType: MimeType.custom,
           customMimeType: safeMime,
         );
-        return 'Saved to your photos';
+        return isImage ? 'Saved to your photos' : 'Saved to your videos';
       } catch (_) {
-        // Fall back to the regular file saver below (older Android versions,
-        // missing gallery permission, unsupported image type, ...).
+        // Fall back to shared Downloads on Android or app Documents on iOS.
+      }
+    }
+
+    // file_saver.saveFile writes app-private storage on Android. Use shared
+    // Downloads for every non-gallery file type: PDF, Office, ZIP, audio, etc.
+    if (isAndroid) {
+      try {
+        await FileSaver.instance.saveToDownloads(
+          name: safeName,
+          bytes: bytes,
+          fileExtension: extension,
+          mimeType: MimeType.custom,
+          customMimeType: safeMime,
+        );
+        return 'Saved to Downloads';
+      } catch (_) {
+        // Android 9 and below needs WRITE_EXTERNAL_STORAGE at runtime.
+        final status = await Permission.storage.request();
+        if (status.isGranted) {
+          await FileSaver.instance.saveToDownloads(
+            name: safeName,
+            bytes: bytes,
+            fileExtension: extension,
+            mimeType: MimeType.custom,
+            customMimeType: safeMime,
+          );
+          return 'Saved to Downloads';
+        }
+        rethrow;
       }
     }
 
@@ -43,10 +79,8 @@ class AttachmentSaver {
       customMimeType: safeMime,
     );
 
-    if (kIsWeb) return 'Downloaded';
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
-      return 'Saved to this app’s Documents folder';
-    }
+    if (isWeb) return 'Downloaded';
+    if (isIOS) return 'Saved to this app’s Documents folder';
     return 'Saved';
   }
 
@@ -67,7 +101,7 @@ class AttachmentSaver {
     if (dot > 0 && dot < name.length - 1 && name.length - dot <= 12) {
       return name.substring(dot + 1).toLowerCase();
     }
-    switch (mime) {
+    switch (mime.toLowerCase()) {
       case 'image/jpeg':
         return 'jpg';
       case 'image/png':
@@ -76,6 +110,14 @@ class AttachmentSaver {
         return 'webp';
       case 'image/gif':
         return 'gif';
+      case 'video/mp4':
+        return 'mp4';
+      case 'video/webm':
+        return 'webm';
+      case 'video/quicktime':
+        return 'mov';
+      case 'audio/mpeg':
+        return 'mp3';
       case 'audio/mp4':
         return 'm4a';
       case 'audio/wav':
@@ -84,6 +126,12 @@ class AttachmentSaver {
         return 'webm';
       case 'application/pdf':
         return 'pdf';
+      case 'application/zip':
+        return 'zip';
+      case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
+        return 'docx';
+      case 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':
+        return 'xlsx';
       case 'text/plain':
         return 'txt';
       default:
