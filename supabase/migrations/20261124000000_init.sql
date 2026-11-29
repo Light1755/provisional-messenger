@@ -192,7 +192,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $
 begin
   delete from public.conversations
   where id in (
@@ -200,9 +200,14 @@ begin
     from public.conversation_members
     where user_id = old.id
   );
+
+  -- Presence is account metadata too; remove it when the profile is burned or
+  -- released by inactivity rather than retaining an orphaned last-seen row.
+  delete from public.user_presence where user_id = old.id;
+
   return old;
 end;
-$$;
+$;
 
 drop trigger if exists profiles_burn_conversations on public.profiles;
 create trigger profiles_burn_conversations
