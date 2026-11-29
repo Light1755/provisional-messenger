@@ -238,6 +238,58 @@ void main() {
       expect(deleted.clientId, original.clientId);
     });
 
+    test('refreshes reply previews after an edit or tombstone', () {
+      final target = ChatMessage.fromRecord(
+        {
+          'id': 'm-target',
+          'conversation_id': 'c-1',
+          'sender_id': 'u-2',
+          'kind': 'text',
+          'body': 'old text',
+          'client_id': 'cl-target',
+          'created_at': '2026-01-01T10:00:00Z',
+        },
+        myId: 'u-1',
+        myUsername: 'alice',
+        myAccent: 3,
+        partnerUsername: 'bob',
+        partnerAccent: 4,
+      );
+      final reply = ChatMessage.fromJson({
+        'message_id': 'm-reply',
+        'conversation_id': 'c-1',
+        'sender_id': 'u-1',
+        'sender_username': 'alice',
+        'kind': 'text',
+        'body': 'reply',
+        'client_id': 'cl-reply',
+        'created_at': '2026-01-01T10:01:00Z',
+        'is_mine': true,
+        'reply_to_id': 'm-target',
+        'reply_to_body': 'old text',
+        'reply_to_kind': 'text',
+        'reply_to_sender_id': 'u-2',
+        'reply_to_sender_username': 'bob',
+      });
+
+      final edited = target.mergeServerUpdate({
+        'id': 'm-target',
+        'body': 'new text',
+        'edited_at': '2026-01-01T10:02:00Z',
+      });
+      expect(reply.mergeReplyTarget(edited).replyPreview, 'new text');
+
+      final deleted = edited.mergeServerUpdate({
+        'id': 'm-target',
+        'body': null,
+        'deleted_at': '2026-01-01T10:03:00Z',
+      });
+      expect(
+        reply.mergeReplyTarget(deleted).replyPreview,
+        'Original message',
+      );
+    });
+
     test('parses reactions encoded as a JSON string', () {
       final message = ChatMessage.fromJson({
         'message_id': 'm-3',
