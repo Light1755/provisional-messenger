@@ -395,12 +395,34 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
+  /// Clears local state after the inactivity job has released this profile.
+  /// The anonymous auth session can remain valid so the user may claim a new
+  /// username on the same device.
+  void _handleProfileExpired() {
+    if (_disposed || _me == null) return;
+    _me = null;
+    _conversationRequest++;
+    _conversations = const [];
+    _loadingConversations = false;
+    _conversationsError = null;
+    _presenceById.clear();
+    _teardownLive();
+    _status = AppStatus.needsProfile;
+    _errorMessage = null;
+    _sessionUnusable = false;
+    _safeNotify();
+  }
+
   Future<void> _touchPresence() async {
     if (_disposed || _me == null) return;
     try {
       await api.touchPresence();
+    } on ApiException catch (e) {
+      if (e.code == 'profile_not_found') {
+        _handleProfileExpired();
+      }
     } catch (_) {
-      // Keep the last known profile and session untouched.
+      // Keep the last known profile and session untouched on network failures.
     }
   }
 
@@ -515,17 +537,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       final profile = await api.getMyProfile();
       if (_disposed) return;
       if (profile == null) {
-        _me = null;
-        _conversationRequest++;
-        _conversations = const [];
-        _loadingConversations = false;
-        _conversationsError = null;
-        _presenceById.clear();
-        _teardownLive();
-        _status = AppStatus.needsProfile;
-        _errorMessage = null;
-        _sessionUnusable = false;
-        _safeNotify();
+        _handleProfileExpired();
         return;
       }
       _me = profile;
