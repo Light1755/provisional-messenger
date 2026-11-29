@@ -28,3 +28,26 @@ end;
 $$;
 
 notify pgrst, 'reload schema';
+
+-- Profile deletion (manual burn or inactivity expiry) also removes the
+-- associated last-seen row. The auth user may remain after inactivity, so the
+-- user_presence foreign key alone would not clean this metadata up.
+create or replace function public.handle_profile_delete()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  delete from public.conversations
+  where id in (
+    select conversation_id
+    from public.conversation_members
+    where user_id = old.id
+  );
+
+  delete from public.user_presence where user_id = old.id;
+
+  return old;
+end;
+$$;
