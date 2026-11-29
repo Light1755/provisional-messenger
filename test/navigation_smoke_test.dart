@@ -74,10 +74,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('@testuser'), findsOneWidget);
 
-    final profileList = find.byType(ListView).last;
-    await tester.drag(profileList, const Offset(0, -320));
+    final profileScroll = find.byType(Scrollable).last;
+    await tester.dragUntilVisible(
+      find.text('Appearance'),
+      profileScroll,
+      const Offset(0, -160),
+    );
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Appearance'), findsOneWidget);
+
+    await tester.dragUntilVisible(
+      find.text('Notifications').first,
+      profileScroll,
+      const Offset(0, -160),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Notifications'), findsNWidgets(2));
 
     await tester.tap(find.bySemanticsLabel('Chats').last);
