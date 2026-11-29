@@ -49,21 +49,49 @@ void main() {
   });
 
   group('server clock', () {
-    test('adopts the server offset and advances with local time', () {
+    test('advances from server time using monotonic elapsed time', () {
       var local = DateTime.utc(2026, 11, 26, 6);
-      final clock = ServerClock(localNow: () => local);
+      var elapsed = Duration.zero;
+      final clock = ServerClock(
+        localNow: () => local,
+        monotonicNow: () => elapsed,
+      );
 
       clock.observe(DateTime.utc(2026, 11, 26, 8));
       expect(clock.hasSample, isTrue);
       expect(clock.nowUtc(), DateTime.utc(2026, 11, 26, 8));
 
-      local = local.add(const Duration(minutes: 3));
+      elapsed += const Duration(minutes: 3);
+      // A manual device-clock change must not affect a synchronized clock.
+      local = local.add(const Duration(days: 2));
       expect(clock.nowUtc(), DateTime.utc(2026, 11, 26, 8, 3));
     });
 
-    test('reset removes the learned offset', () {
+    test('ignores delayed server samples that would move time backwards', () {
+      var elapsed = Duration.zero;
+      final clock = ServerClock(
+        localNow: () => DateTime.utc(2026, 11, 26, 6),
+        monotonicNow: () => elapsed,
+      );
+
+      clock.observe(DateTime.utc(2026, 11, 26, 8));
+      elapsed += const Duration(minutes: 3);
+      clock.observe(DateTime.utc(2026, 11, 26, 7, 59));
+
+      expect(clock.nowUtc(), DateTime.utc(2026, 11, 26, 8, 3));
+
+      elapsed += const Duration(minutes: 2);
+      clock.observe(DateTime.utc(2026, 11, 26, 8, 6));
+      expect(clock.nowUtc(), DateTime.utc(2026, 11, 26, 8, 6));
+    });
+
+    test('reset returns to the local clock until the next sample', () {
       var local = DateTime.utc(2026, 11, 26, 6);
-      final clock = ServerClock(localNow: () => local);
+      var elapsed = Duration.zero;
+      final clock = ServerClock(
+        localNow: () => local,
+        monotonicNow: () => elapsed,
+      );
       clock.observe(DateTime.utc(2026, 11, 26, 8));
 
       clock.reset();
