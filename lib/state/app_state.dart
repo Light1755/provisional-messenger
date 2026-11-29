@@ -505,11 +505,51 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
+  /// Re-check the profile on resume because the server releases profiles
+  /// after 48 hours without presence. A suspended app may not run its periodic
+  /// heartbeat, so it must not keep showing a profile the server has removed.
+  Future<void> _resumeFromBackground() async {
+    if (_disposed || !isReady) return;
+
+    try {
+      final profile = await api.getMyProfile();
+      if (_disposed) return;
+      if (profile == null) {
+        _me = null;
+        _conversations = const [];
+        _presenceById.clear();
+        _teardownLive();
+        _status = AppStatus.needsProfile;
+        _errorMessage = null;
+        _sessionUnusable = false;
+        _safeNotify();
+        return;
+      }
+      _me = profile;
+    } on ApiException catch (e) {
+      if (_disposed) return;
+      if (Api.isDefiniteSessionError(e)) {
+        _status = AppStatus.error;
+        _errorMessage = _messageFor(e);
+        _sessionUnusable = true;
+        _safeNotify();
+        await initialize();
+        if (_disposed || !isReady) return;
+      }
+      // A transient network failure must not discard the local profile.
+    } catch (_) {
+      // Profile validation is best-effort while the network is unavailable.
+    }
+
+    if (_disposed || !isReady) return;
+    await _touchPresence();
+    await refreshConversations(silent: true);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && isReady) {
-      unawaited(_touchPresence());
-      unawaited(refreshConversations(silent: true));
+      unawaited(_resumeFromBackground());
     }
   }
 
