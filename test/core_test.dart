@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provisional_messenger/core/env.dart';
 import 'package:provisional_messenger/core/format.dart';
 import 'package:provisional_messenger/core/server_clock.dart';
 import 'package:provisional_messenger/core/supabase_key.dart';
@@ -14,6 +15,39 @@ String _fakeJwt(Map<String, dynamic> payload) {
 }
 
 void main() {
+  group('Supabase project URLs', () {
+    test('accepts HTTPS project roots', () {
+      expect(
+        isValidSupabaseProjectUrl('https://example.supabase.co'),
+        isTrue,
+      );
+      expect(
+        isValidSupabaseProjectUrl(' https://example.supabase.co/ '),
+        isTrue,
+      );
+    });
+
+    test('rejects HTTP and malformed API base URLs', () {
+      expect(
+        isValidSupabaseProjectUrl('http://example.supabase.co'),
+        isFalse,
+      );
+      expect(
+        isValidSupabaseProjectUrl('https://user:pass@example.supabase.co'),
+        isFalse,
+      );
+      expect(
+        isValidSupabaseProjectUrl('https://example.supabase.co/rest/v1'),
+        isFalse,
+      );
+      expect(
+        isValidSupabaseProjectUrl('https://example.supabase.co?token=x'),
+        isFalse,
+      );
+      expect(isValidSupabaseProjectUrl('not a URL'), isFalse);
+    });
+  });
+
   group('supabase keys', () {
     test('rejects service-role JWTs', () {
       expect(
