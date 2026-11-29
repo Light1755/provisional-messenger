@@ -99,6 +99,7 @@ class _ConversationScreenState extends State<ConversationScreen>
   bool _polling = false;
   int _messageRequest = 0;
   final Set<String> _reactionRefreshes = <String>{};
+  final Set<String> _reactionRefreshPending = <String>{};
   DateTime? _lastReadThrough;
   bool _pendingRead = false;
   bool _readInFlight = false;
@@ -710,10 +711,17 @@ class _ConversationScreenState extends State<ConversationScreen>
   void _onReactionChanged(Map<String, dynamic> record) {
     if (!mounted || _ended) return;
     final messageId = record['message_id']?.toString();
-    if (messageId == null) return;
+    if (messageId == null) {
+      _scheduleMessageSync();
+      return;
+    }
     for (final message in _messages) {
       if (message.id == messageId) {
-        unawaited(_refreshReactions(message));
+        if (_reactionRefreshes.contains(messageId)) {
+          _reactionRefreshPending.add(messageId);
+        } else {
+          unawaited(_refreshReactions(message));
+        }
         return;
       }
     }
@@ -755,6 +763,14 @@ class _ConversationScreenState extends State<ConversationScreen>
       _scheduleMessageSync();
     } finally {
       _reactionRefreshes.remove(message.id);
+      if (_reactionRefreshPending.remove(message.id) && mounted && !_ended) {
+        for (final current in _messages) {
+          if (current.id == message.id) {
+            unawaited(_refreshReactions(current));
+            break;
+          }
+        }
+      }
     }
   }
 
