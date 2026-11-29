@@ -1,5 +1,16 @@
 -- Do not allow a stale anonymous session to recreate presence after
 -- the inactivity job has released its profile and conversations.
+
+-- Existing profiles created before presence tracking may have no row.
+-- Seed a fresh last-seen timestamp once so the first cleanup pass does not
+-- mistake missing historical data for 48 hours of inactivity.
+insert into public.user_presence (user_id, last_seen)
+select p.id, now()
+from public.profiles p
+left join public.user_presence up on up.user_id = p.id
+where up.user_id is null
+on conflict (user_id) do nothing;
+
 create or replace function public.touch_presence()
 returns timestamptz
 language plpgsql
