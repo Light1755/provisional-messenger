@@ -1333,9 +1333,18 @@ class _ConversationScreenState extends State<ConversationScreen>
     if (_pickingAttachment || _ended) return;
     setState(() => _pickingAttachment = true);
     try {
-      final picked = await FilePicker.pickFile(dialogTitle: 'Choose a file');
-      if (picked == null) return;
-      final length = await picked.length();
+      // FileType.any means no extension or MIME filtering. PDF, Office,
+      // video, audio, ZIP, images, and unknown types are all accepted.
+      final picked = await FilePicker.pickFile(
+        dialogTitle: 'Choose a file',
+        type: FileType.any,
+        allowedExtensions: null,
+      ).timeout(const Duration(seconds: 45));
+      if (picked == null) return; // user cancelled
+
+      final length = await picked.length().timeout(
+        const Duration(seconds: 15),
+      );
       if (length != null && length > Env.maxAttachmentBytes) {
         if (mounted) {
           showAppSnack(
@@ -1347,17 +1356,46 @@ class _ConversationScreenState extends State<ConversationScreen>
         }
         return;
       }
-      final bytes = await picked.readAsBytes();
+
+      final bytes = await picked.readAsBytes().timeout(
+        const Duration(seconds: 45),
+      );
+      if (bytes.isEmpty) {
+        if (mounted) showAppSnack(context, 'That file is empty.', error: true);
+        return;
+      }
+      if (bytes.length > Env.maxAttachmentBytes) {
+        if (mounted) {
+          showAppSnack(
+            context,
+            'Files must be ${Env.maxAttachmentBytes ~/ (1024 * 1024)} MB or '
+            'smaller.',
+            error: true,
+          );
+        }
+        return;
+      }
+
+      final rawName = picked.name.trim();
+      final safeName = _safeFileName(rawName.isEmpty ? 'file' : rawName);
       final header = bytes.length > 32 ? bytes.sublist(0, 32) : bytes;
-      final mime =
-          lookupMimeType(picked.name, headerBytes: header) ??
+      final mime = lookupMimeType(safeName, headerBytes: header) ??
           'application/octet-stream';
+
       await _queueAttachment(
         kind: MessageKind.file,
-        fileName: _safeFileName(picked.name),
+        fileName: safeName,
         mimeType: mime,
         bytes: bytes,
       );
+    } on TimeoutException {
+      if (mounted) {
+        showAppSnack(
+          context,
+          'The file picker or read took too long. Try a smaller file.',
+          error: true,
+        );
+      }
     } catch (e) {
       if (mounted) {
         showAppSnack(
@@ -1367,7 +1405,9 @@ class _ConversationScreenState extends State<ConversationScreen>
         );
       }
     } finally {
+      // Always clear; a failed picker must not leave the button disabled.
       if (mounted) setState(() => _pickingAttachment = false);
+      _pickingAttachment = false;
     }
   }
 
