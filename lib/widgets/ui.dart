@@ -11,28 +11,28 @@ class AppLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(rounded ? size * .31 : size / 2);
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [kAccent, kAccentDeep],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(rounded ? size * .31 : size / 2),
+        borderRadius: radius,
         boxShadow: [
           BoxShadow(
-            color: kAccent.withValues(alpha: .26),
-            blurRadius: size * .55,
-            offset: Offset(0, size * .16),
+            color: Colors.black.withValues(alpha: .12),
+            blurRadius: size * .35,
+            offset: Offset(0, size * .10),
           ),
         ],
       ),
-      child: Icon(
-        Icons.forum_rounded,
-        color: Colors.white,
-        size: size * .48,
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Image.asset(
+          'assets/branding/icon.png',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+        ),
       ),
     );
   }
