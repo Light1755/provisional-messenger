@@ -336,12 +336,10 @@ create policy message_reactions_select on public.message_reactions
 for select to authenticated
 using (public.can_access_message(message_id));
 
--- Presence contains only an opaque user id and a timestamp, so any signed-in
--- client may read it and decide whether its partner is online.
+-- Presence is only exposed through get_partner_presence(), which verifies
+-- membership in the requested live conversation. Direct table reads would let
+-- every authenticated user enumerate all anonymous user ids and last-seen times.
 drop policy if exists user_presence_select on public.user_presence;
-create policy user_presence_select on public.user_presence
-for select to authenticated
-using (true);
 
 -- All writes go through the SECURITY DEFINER RPCs below. Direct table writes
 -- are denied, which keeps validation and cascading deletes in one place.
@@ -360,7 +358,6 @@ grant select on public.conversation_members to authenticated;
 grant select on public.messages to authenticated;
 grant select on public.message_attachments to authenticated;
 grant select on public.message_reactions to authenticated;
-grant select on public.user_presence to authenticated;
 grant select on public.conversation_deletions to authenticated;
 
 -- ---------------------------------------------------------------------------
