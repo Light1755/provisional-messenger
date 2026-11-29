@@ -137,6 +137,16 @@ create table if not exists public.user_presence (
   last_seen timestamptz not null default now()
 );
 
+-- Give profiles created before presence tracking a clean starting timestamp.
+-- Without this one-time backfill, old profiles with no presence row would be
+-- aged from account creation and could be deleted immediately by the 48h job.
+insert into public.user_presence (user_id, last_seen)
+select p.id, now()
+from public.profiles p
+left join public.user_presence up on up.user_id = p.id
+where up.user_id is null
+on conflict (user_id) do nothing;
+
 -- A DELETE event's old conversation row cannot pass RLS after its member rows
 -- are cascaded away. This tombstone records the member ids before the delete so
 -- both clients receive a Realtime notice and can leave the chat immediately.
