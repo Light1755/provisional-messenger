@@ -146,7 +146,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: Stack(
         children: [
           ListView(
-            key: const ValueKey('profile-list'),
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 30),
             children: [
               const Text(
