@@ -516,7 +516,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (_disposed) return;
       if (profile == null) {
         _me = null;
+        _conversationRequest++;
         _conversations = const [];
+        _loadingConversations = false;
+        _conversationsError = null;
         _presenceById.clear();
         _teardownLive();
         _status = AppStatus.needsProfile;
@@ -534,7 +537,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         _sessionUnusable = true;
         _safeNotify();
         await initialize();
-        if (_disposed || !isReady) return;
+        return;
       }
       // A transient network failure must not discard the local profile.
     } catch (_) {
