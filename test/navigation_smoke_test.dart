@@ -78,9 +78,6 @@ void main() {
     await tester.drag(profileList, const Offset(0, -320));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Appearance'), findsOneWidget);
-
-    await tester.drag(profileList, const Offset(0, -520));
-    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Notifications'), findsNWidgets(2));
 
     await tester.tap(find.bySemanticsLabel('Chats').last);
