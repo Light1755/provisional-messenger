@@ -817,6 +817,12 @@ begin
     pg_catalog.hashtextextended(p_conversation_id::text, 1)
   );
 
+  -- Serialize sends across both participants so per-chat row and byte caps
+  -- cannot be exceeded by simultaneous text and attachment requests.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_conversation_id::text, 1)
+  );
+
   if v_body is null or length(v_body) = 0 then
     raise exception 'empty_message' using errcode = '22023';
   end if;
@@ -924,6 +930,12 @@ begin
   if not public.is_conversation_member(p_conversation_id) then
     raise exception 'conversation_not_found' using errcode = 'P0002';
   end if;
+
+  -- Serialize sends across both participants so per-chat row and byte caps
+  -- cannot be exceeded by simultaneous text and attachment requests.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_conversation_id::text, 1)
+  );
 
   -- Serialize sends across both participants so per-chat row and byte caps
   -- cannot be exceeded by simultaneous text and attachment requests.
