@@ -249,6 +249,72 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               const SizedBox(height: 22),
+              const SectionLabel('Notifications', padding: EdgeInsets.only(left: 4, bottom: 8)),
+              SectionCard(
+                padding: const EdgeInsets.all(8),
+                child: Column(
+                  children: [
+                    SwitchListTile(
+                      secondary: const Icon(Icons.notifications_rounded, size: 22),
+                      title: const Text('Notifications'),
+                      subtitle: const Text('Local and real-time alerts. No mentions.'),
+                      value: app.notifications.notificationsEnabled,
+                      onChanged: (v) async {
+                        if (v) await app.notifications.requestPermission();
+                        await app.notifications.setNotificationsEnabled(v);
+                        setState(() {});
+                      },
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.chat_rounded, size: 22),
+                      title: const Text('New messages'),
+                      value: app.notifications.notifyNewMessages,
+                      onChanged: (v) async { await app.notifications.setNotifyNewMessages(v); setState(() {}); },
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.keyboard_rounded, size: 22),
+                      title: const Text('Typing indicators'),
+                      value: app.notifications.notifyTyping,
+                      onChanged: (v) async { await app.notifications.setNotifyTyping(v); setState(() {}); },
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.done_all_rounded, size: 22),
+                      title: const Text('Read receipts'),
+                      value: app.notifications.notifyReadReceipts,
+                      onChanged: (v) async { await app.notifications.setNotifyReadReceipts(v); setState(() {}); },
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.nightlight_round_outlined, size: 22),
+                      title: const Text('Quiet hours'),
+                      subtitle: Text('Silence alerts ${_formatMinutes(app.notifications.quietStartMinutes)}-${_formatMinutes(app.notifications.quietEndMinutes)}'),
+                      value: app.notifications.quietHoursEnabled,
+                      onChanged: (v) async { await app.notifications.setQuietHoursEnabled(v); setState(() {}); },
+                    ),
+                    if (app.notifications.quietHoursEnabled) ...[
+                      ListTile(
+                        leading: const Icon(Icons.schedule_rounded, size: 22),
+                        title: const Text('Start'),
+                        trailing: Text(_formatMinutes(app.notifications.quietStartMinutes)),
+                        onTap: () => _pickQuiet(app, start: true),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.schedule_rounded, size: 22),
+                        title: const Text('End'),
+                        trailing: Text(_formatMinutes(app.notifications.quietEndMinutes)),
+                        onTap: () => _pickQuiet(app, start: false),
+                      ),
+                    ],
+                    SizedBox(
+                      width: double.infinity,
+                      child: TextButton(
+                        onPressed: () async { await app.notifications.requestPermission(); setState(() {}); },
+                        child: const Text('Enable system notifications'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
               const SectionLabel('Privacy', padding: EdgeInsets.only(left: 4, bottom: 8)),
               SectionCard(
                 padding: EdgeInsets.zero,
@@ -414,6 +480,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _pickQuiet(AppState app, {required bool start}) async {
+    final current = start ? app.notifications.quietStartMinutes : app.notifications.quietEndMinutes;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: current ~/ 60, minute: current % 60),
+    );
+    if (picked == null || !mounted) return;
+    final minutes = picked.hour * 60 + picked.minute;
+    if (start) {
+      await app.notifications.setQuietStartMinutes(minutes);
+    } else {
+      await app.notifications.setQuietEndMinutes(minutes);
+    }
+    setState(() {});
+  }
+
+  String _formatMinutes(int minutes) {
+    final h = minutes ~/ 60;
+    final m = minutes % 60;
+    return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
   }
 
   void _setTheme(AppState app, ThemeMode mode) {

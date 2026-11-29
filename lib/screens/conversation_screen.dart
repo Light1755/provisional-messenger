@@ -19,6 +19,7 @@ import '../core/theme.dart';
 import '../data/api.dart';
 import '../data/models.dart';
 import '../services/attachment_saver.dart';
+import '../services/notification_service.dart';
 import '../services/platform_bytes.dart';
 import '../services/voice_recorder.dart';
 import '../state/app_state.dart';
@@ -28,7 +29,7 @@ import '../widgets/message_bubble.dart';
 import '../widgets/ui.dart';
 import 'image_viewer.dart';
 
-enum _ChatMenuAction { settings, burn }
+enum _ChatMenuAction { settings, burn, mute }
 
 enum _EndReason { expired, burned, closed }
 
@@ -407,6 +408,12 @@ class _ConversationScreenState extends State<ConversationScreen>
       return;
     }
     setState(() => _partnerTyping = true);
+    unawaited(_app.notifications.notify(
+      kind: NotificationKind.typing,
+      conversationId: _conversationId,
+      title: _partnerName,
+      body: 'Typing…',
+    ));
     _partnerTypingTimer = Timer(const Duration(seconds: 4), () {
       if (mounted && !_ended) setState(() => _partnerTyping = false);
     });
@@ -1835,6 +1842,17 @@ class _ConversationScreenState extends State<ConversationScreen>
             ),
             const SizedBox(height: 10),
             _AttachmentChoice(
+              icon: _app.notifications.isMuted(_conversationId)
+                  ? Icons.notifications_rounded
+                  : Icons.notifications_off_outlined,
+              title: _app.notifications.isMuted(_conversationId)
+                  ? 'Unmute this chat'
+                  : 'Mute this chat',
+              subtitle: 'Silence new-message, typing, and read-receipt alerts for this chat only.',
+              onTap: () => Navigator.of(context).pop(_ChatMenuAction.mute),
+            ),
+            const SizedBox(height: 10),
+            _AttachmentChoice(
               icon: Icons.local_fire_department_outlined,
               title: 'Burn conversation',
               subtitle:
@@ -1866,6 +1884,13 @@ class _ConversationScreenState extends State<ConversationScreen>
         break;
       case _ChatMenuAction.burn:
         await _burnConversation();
+        break;
+      case _ChatMenuAction.mute:
+        final muted = !_app.notifications.isMuted(_conversationId);
+        await _app.notifications.setConversationMuted(_conversationId, muted);
+        if (!mounted) return;
+        setState(() {});
+        showAppSnack(context, muted ? 'Chat muted.' : 'Chat unmuted.');
         break;
     }
   }
@@ -2069,6 +2094,8 @@ class _ConversationScreenState extends State<ConversationScreen>
                   break;
                 case _ChatMenuAction.burn:
                   unawaited(_burnConversation());
+                  break;
+                case _ChatMenuAction.mute:
                   break;
               }
             },

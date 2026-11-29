@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/api.dart';
 import '../data/models.dart';
 import '../core/env.dart';
+import '../services/notification_service.dart';
 
 enum AppStatus { starting, needsProfile, ready, error }
 
@@ -16,7 +17,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     required this.client,
     required this.prefs,
     required this.themeMode,
-  }) : api = Api(client) {
+  }) : api = Api(client), notifications = NotificationService(prefs: prefs) {
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -26,6 +27,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   final SharedPreferences prefs;
   final ValueNotifier<ThemeMode> themeMode;
   final Api api;
+  final NotificationService notifications;
 
   AppStatus _status = AppStatus.starting;
   Profile? _me;
@@ -173,10 +175,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         if (!await _renewSession()) rethrow;
         if (_disposed) throw StateError('AppState disposed');
         profile = await api.createProfile(username);
-      } else if (raw.contains('profile_exists')) {
+      } else if (raw.contains('profile_exists') || raw.contains('username_taken')) {
         // The insert can commit even when its response is lost. If the retry is
         // told the profile already exists, adopt it instead of leaving onboarding
-        // stuck on an error until an app restart.
+        // stuck on an error until an app restart. If another session owns the
+        // username, getMyProfile() is null and the username_taken error stands.
         final existing = await api.getMyProfile();
         if (_disposed) throw StateError('AppState disposed');
         if (existing == null) rethrow;
@@ -348,24 +351,22 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _safeNotify();
   }
 
-  /// Drops the local session and creates a new anonymous user.
+  /// Refreshes the persisted session without discarding it.
   ///
-  /// Used when the server reports that the saved session no longer has an
-  /// auth user. The local sign-out clears storage even when the network call
-  /// fails, which is why its error is ignored.
+  /// A transient failure, an expired access token, or a temporary network
+  /// problem must never sign out or replace the anonymous auth user: doing so
+  /// orphans the existing profile and its username. `burnProfile` is the only
+  /// user action that intentionally removes the session.
   Future<bool> _renewSession() async {
     if (_disposed) return false;
     try {
-      await client.auth.signOut();
+      final refreshed = await client.auth.refreshSession();
+      if (refreshed.session != null) return true;
     } catch (_) {
-      // The local session is removed before the network call.
+      // Do not clear persisted credentials. Return whether a usable session
+      // is already present; the caller can surface a retryable error instead.
     }
-    try {
-      await client.auth.signInAnonymously();
-      return client.auth.currentSession != null;
-    } catch (_) {
-      return false;
-    }
+    return client.auth.currentSession != null;
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
@@ -375,6 +376,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   void _startLive() {
     if (_disposed || _me == null) return;
+    unawaited(notifications.init());
     _initInbox();
     _pollTimer ??= Timer.periodic(const Duration(seconds: 20), (_) {
       if (!_disposed) refreshConversations(silent: true);
@@ -426,7 +428,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       event: PostgresChangeEvent.insert,
       schema: 'public',
       table: 'messages',
-      callback: (_) => _scheduleRefresh(),
+      callback: (payload) {
+        _scheduleRefresh();
+        _notifyIncomingMessage(payload.newRecord);
+      },
     );
     channel.onPostgresChanges(
       event: PostgresChangeEvent.update,
@@ -455,10 +460,41 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       event: PostgresChangeEvent.update,
       schema: 'public',
       table: 'conversation_members',
-      callback: (_) => _scheduleRefresh(),
+      callback: (payload) {
+        _scheduleRefresh();
+        _notifyReadReceipt(payload.newRecord);
+      },
     );
     channel.subscribe();
     _inboxChannel = channel;
+  }
+
+  void _notifyIncomingMessage(Map<String, dynamic> record) {
+    final me = _me;
+    final conversationId = record['conversation_id']?.toString();
+    final senderId = record['sender_id']?.toString();
+    if (me == null || conversationId == null || senderId == null || senderId == me.id) return;
+    unawaited(notifications.notify(
+      kind: NotificationKind.message,
+      conversationId: conversationId,
+      title: 'New message',
+      body: 'Private one-to-one chat',
+    ));
+  }
+
+  void _notifyReadReceipt(Map<String, dynamic> record) {
+    final me = _me;
+    final conversationId = record['conversation_id']?.toString();
+    final userId = record['user_id']?.toString();
+    final lastReadAt = record['last_read_at'];
+    if (me == null || conversationId == null || userId == null) return;
+    if (userId == me.id || lastReadAt == null) return;
+    unawaited(notifications.notify(
+      kind: NotificationKind.readReceipt,
+      conversationId: conversationId,
+      title: 'Read receipt',
+      body: 'Your message was read',
+    ));
   }
 
   void _scheduleRefresh([Duration delay = const Duration(milliseconds: 450)]) {

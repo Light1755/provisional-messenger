@@ -88,7 +88,11 @@ class _ProvisionalAppState extends State<ProvisionalApp> {
       await Supabase.initialize(
         url: url,
         publishableKey: key,
-        authOptions: const FlutterAuthClientOptions(autoRefreshToken: true),
+        authOptions: const FlutterAuthClientOptions(
+          autoRefreshToken: true,
+          persistSession: true,
+          detectSessionInUri: true,
+        ),
       );
       return AppState(
         client: Supabase.instance.client,
