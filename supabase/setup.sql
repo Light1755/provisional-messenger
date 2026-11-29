@@ -1361,6 +1361,10 @@ begin
     raise exception 'not_authenticated' using errcode = '28000';
   end if;
 
+  if not exists (select 1 from public.profiles where id = v_uid) then
+    raise exception 'profile_not_found' using errcode = 'P0002';
+  end if;
+
   insert into public.user_presence (user_id, last_seen)
   values (v_uid, now())
   on conflict (user_id) do update set last_seen = excluded.last_seen
