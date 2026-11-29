@@ -304,7 +304,7 @@ class _ConversationScreenState extends State<ConversationScreen>
             // Our own read receipt write must not trigger a sync, otherwise
             // two open clients can bounce reads back and forth forever.
             if (payload.newRecord['user_id'] != myId) {
-              _scheduleMessageSync();
+              _onPartnerReadReceipt(payload.newRecord);
             }
           },
         )
@@ -689,6 +689,31 @@ class _ConversationScreenState extends State<ConversationScreen>
       }
     }
     setState(() => _messages = merged);
+  }
+
+  void _onPartnerReadReceipt(Map<String, dynamic> record) {
+    if (!mounted || _ended) return;
+    final raw = record['last_read_at'];
+    final parsed = DateTime.tryParse(raw?.toString() ?? '');
+    if (parsed == null) {
+      _scheduleMessageSync();
+      return;
+    }
+
+    final readThrough = parsed.toLocal();
+    var changed = false;
+    final updated = _messages.map((message) {
+      if (message.isMine &&
+          !message.isRead &&
+          !message.isDeleted &&
+          !message.createdAt.isAfter(readThrough)) {
+        changed = true;
+        return message.copyWith(isRead: true);
+      }
+      return message;
+    }).toList(growable: false);
+
+    if (changed) setState(() => _messages = updated);
   }
 
   void _onConversationRecord(Map<String, dynamic> record) {
