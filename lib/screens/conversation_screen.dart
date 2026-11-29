@@ -711,14 +711,19 @@ class _ConversationScreenState extends State<ConversationScreen>
 
     final readThrough = parsed.toLocal();
     var changed = false;
+    var needsSync = false;
     final updated = _messages.map((message) {
       final settled = message.status == MessageStatus.sent ||
           message.status == MessageStatus.delivered;
-      if (message.isMine &&
-          settled &&
-          !message.isRead &&
+      final coveredByReceipt = message.isMine &&
           !message.isDeleted &&
-          !message.createdAt.isAfter(readThrough)) {
+          !message.createdAt.isAfter(readThrough);
+      if (coveredByReceipt && !settled) {
+        // A read receipt can beat the local send acknowledgement. Reconcile
+        // after the pending message receives its server id/status.
+        needsSync = true;
+      }
+      if (coveredByReceipt && settled && !message.isRead) {
         changed = true;
         return message.copyWith(isRead: true);
       }
@@ -726,6 +731,7 @@ class _ConversationScreenState extends State<ConversationScreen>
     }).toList(growable: false);
 
     if (changed) setState(() => _messages = updated);
+    if (needsSync) _scheduleMessageSync();
   }
 
   void _onConversationRecord(Map<String, dynamic> record) {
