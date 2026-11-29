@@ -43,7 +43,9 @@ val releaseSigningValues = mapOf(
 )
 val missingSigningValues = releaseSigningValues.filter { it.value.isEmpty() }.keys.toList()
 val releaseSigningConfigured = missingSigningValues.isEmpty()
-val releaseStoreFile = releaseSigningValues["storeFile"]?.let { file(it) }
+val releaseStoreFile = releaseSigningValues["storeFile"]
+    ?.takeIf { it.isNotBlank() }
+    ?.let { file(it) }
 
 // Only enforce signing when a release task is actually requested, so debug
 // builds keep working on machines with no keystore. A release build must never
