@@ -690,6 +690,12 @@ class _ConversationScreenState extends State<ConversationScreen>
     }
 
     final updated = _messages[index].mergeServerUpdate(record);
+    _applyMessageUpdate(updated);
+  }
+
+  void _applyMessageUpdate(ChatMessage updated) {
+    final index = _messages.indexWhere((message) => message.id == updated.id);
+    if (index < 0) return;
     final merged = [..._messages];
     for (var i = 0; i < merged.length; i++) {
       if (i == index) {
@@ -1138,11 +1144,18 @@ class _ConversationScreenState extends State<ConversationScreen>
     controller.dispose();
     if (result == null || !mounted || _ended) return;
     try {
-      await _app.api.editMessage(message.id, result);
+      final serverMessage = await _app.api.editMessage(message.id, result);
       if (!mounted || _ended) return;
+      final current = _messages.firstWhere(
+        (item) => item.id == message.id,
+        orElse: () => message,
+      );
+      _applyMessageUpdate(current.mergeServerUpdate({
+        'id': message.id,
+        'body': serverMessage.body,
+        'edited_at': serverMessage.editedAt?.toUtc().toIso8601String(),
+      }));
       showAppSnack(context, 'Message edited.');
-      // Re-fetch carries edited_at and the new body from the server row.
-      unawaited(_fetchMessages());
     } catch (e) {
       if (mounted) showAppSnack(context, _messageFor(e), error: true);
     }
@@ -1153,8 +1166,20 @@ class _ConversationScreenState extends State<ConversationScreen>
     try {
       await _app.api.deleteMessage(message.id);
       if (!mounted || _ended) return;
+      final current = _messages.firstWhere(
+        (item) => item.id == message.id,
+        orElse: () => message,
+      );
+      _applyMessageUpdate(current.mergeServerUpdate({
+        'id': message.id,
+        'body': null,
+        'attachment_name': null,
+        'attachment_mime': null,
+        'attachment_size': null,
+        'duration_ms': null,
+        'deleted_at': serverClock.now().toUtc().toIso8601String(),
+      }));
       showAppSnack(context, 'Message deleted.');
-      unawaited(_fetchMessages());
     } catch (e) {
       if (mounted) showAppSnack(context, _messageFor(e), error: true);
     }
