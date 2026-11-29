@@ -221,8 +221,8 @@ class _ConversationScreenState extends State<ConversationScreen>
           ),
           callback: (payload) => _onIncomingMessage(payload.newRecord),
         )
-        // Edits and soft-deletes arrive as UPDATEs. A full sync keeps the new
-        // body/tombstone and reacted rows consistent without guessing columns.
+        // Apply edits and tombstones directly, including to older loaded pages
+        // that are outside the latest server page.
         .onPostgresChanges(
           event: PostgresChangeEvent.update,
           schema: 'public',
@@ -232,7 +232,7 @@ class _ConversationScreenState extends State<ConversationScreen>
             column: 'conversation_id',
             value: _conversationId,
           ),
-          callback: (payload) => _scheduleMessageSync(),
+          callback: (payload) => _onUpdatedMessage(payload.newRecord),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.insert,
@@ -662,6 +662,27 @@ class _ConversationScreenState extends State<ConversationScreen>
     if (nearBottom) _scrollToBottom();
     _requestRead(message.createdAt);
     HapticFeedback.lightImpact();
+  }
+
+  void _onUpdatedMessage(Map<String, dynamic> record) {
+    if (!mounted || _ended) return;
+    final id = record['id']?.toString();
+    if (id == null) {
+      _scheduleMessageSync();
+      return;
+    }
+
+    final index = _messages.indexWhere((message) => message.id == id);
+    if (index < 0) {
+      // The message may not be loaded yet; a normal page sync is sufficient.
+      _scheduleMessageSync();
+      return;
+    }
+
+    final updated = _messages[index].mergeServerUpdate(record);
+    setState(() {
+      _messages = [..._messages]..[index] = updated;
+    });
   }
 
   void _onConversationRecord(Map<String, dynamic> record) {
