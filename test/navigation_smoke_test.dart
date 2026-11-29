@@ -63,14 +63,14 @@ void main() {
 
     expect(find.text('Private conversations, on a timer.'), findsOneWidget);
 
-    await tester.tap(find.bySemanticsLabel('Discover').last);
+    await tester.tap(find.byKey(const ValueKey('nav-discover')));
     await tester.pump(const Duration(milliseconds: 300));
     expect(
       find.text('Find someone by username. Matches start with what you type.'),
       findsOneWidget,
     );
 
-    await tester.tap(find.bySemanticsLabel('Profile').last);
+    await tester.tap(find.byKey(const ValueKey('nav-profile')));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('@testuser'), findsOneWidget);
 
@@ -80,7 +80,7 @@ void main() {
     expect(find.text('Appearance'), findsOneWidget);
     expect(find.text('Notifications'), findsNWidgets(2));
 
-    await tester.tap(find.bySemanticsLabel('Chats').last);
+    await tester.tap(find.byKey(const ValueKey('nav-chats')));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Private conversations, on a timer.'), findsOneWidget);
   });
