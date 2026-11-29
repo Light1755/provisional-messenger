@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provisional_messenger/data/api.dart';
@@ -192,6 +193,49 @@ void main() {
       expect(edited.reactions.single.emoji, '👍');
       expect(message.body, isNull);
       expect(message.reactions, isEmpty);
+    });
+
+    test('merges Realtime edits and tombstones into loaded history', () {
+      final original = ChatMessage.fromRecord(
+        {
+          'id': 'm-old',
+          'conversation_id': 'c-1',
+          'sender_id': 'u-1',
+          'kind': 'file',
+          'attachment_name': 'photo.jpg',
+          'attachment_mime': 'image/jpeg',
+          'attachment_size': 3,
+          'client_id': 'cl-old',
+          'created_at': '2026-01-01T10:00:00Z',
+          'delivered_at': '2026-01-01T10:00:01Z',
+        },
+        myId: 'u-1',
+        myUsername: 'alice',
+        myAccent: 3,
+        partnerUsername: 'bob',
+        partnerAccent: 4,
+      ).copyWith(localBytes: Uint8List.fromList([1, 2, 3]));
+
+      final deleted = original.mergeServerUpdate({
+        'id': 'm-old',
+        'body': null,
+        'attachment_name': null,
+        'attachment_mime': null,
+        'attachment_size': null,
+        'duration_ms': null,
+        'edited_at': null,
+        'deleted_at': '2026-01-01T10:05:00Z',
+        'delivered_at': '2026-01-01T10:00:01Z',
+      });
+
+      expect(deleted.isDeleted, isTrue);
+      expect(deleted.body, isNull);
+      expect(deleted.attachmentName, isNull);
+      expect(deleted.attachmentMime, isNull);
+      expect(deleted.attachmentSize, isNull);
+      expect(deleted.localBytes, isNull);
+      expect(deleted.createdAt, original.createdAt);
+      expect(deleted.clientId, original.clientId);
     });
 
     test('parses reactions encoded as a JSON string', () {
