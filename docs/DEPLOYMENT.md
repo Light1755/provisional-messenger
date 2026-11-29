@@ -29,7 +29,7 @@ The job should be active on `* * * * *`. The health check should return `"ok": t
 
 6. Open Project Settings, API. Copy the Project URL and the anon public key.
 
-If you change the schema later, edit `supabase/setup.sql` and copy it over `supabase/migrations/20261124000000_init.sql`; those two files must stay byte-identical. For an already installed project, add an idempotent migration that re-runs the installer, like `supabase/migrations/20261126000000_fixes.sql`, and apply it in the SQL Editor.
+For fresh projects, `supabase/setup.sql` is the complete installer and must remain byte-identical to `supabase/migrations/20261124000000_init.sql`. For an existing project managed with migrations, apply every pending file in `supabase/migrations/` in timestamp order in the SQL Editor. This includes the messaging and inactivity migrations, followed by the presence-privacy, serialized-send-limit, and profile-expiry heartbeat migrations dated 29 Nov 2026. Do not apply only the older fixes migration and assume it contains the later features.
 
 ## 2. Web on GitHub Pages
 
