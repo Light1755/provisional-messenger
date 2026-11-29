@@ -703,7 +703,10 @@ class _ConversationScreenState extends State<ConversationScreen>
     final readThrough = parsed.toLocal();
     var changed = false;
     final updated = _messages.map((message) {
+      final settled = message.status == MessageStatus.sent ||
+          message.status == MessageStatus.delivered;
       if (message.isMine &&
+          settled &&
           !message.isRead &&
           !message.isDeleted &&
           !message.createdAt.isAfter(readThrough)) {
