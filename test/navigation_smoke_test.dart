@@ -61,20 +61,20 @@ void main() {
 
     expect(find.text('Private conversations, on a timer.'), findsOneWidget);
 
-    await tester.tap(find.bySemanticsLabel('Discover'));
+    await tester.tap(find.byIcon(Icons.search_rounded));
     await tester.pumpAndSettle();
     expect(
       find.text('Find someone by username. Matches start with what you type.'),
       findsOneWidget,
     );
 
-    await tester.tap(find.bySemanticsLabel('Profile'));
+    await tester.tap(find.byIcon(Icons.person_outline_rounded));
     await tester.pumpAndSettle();
     expect(find.text('@testuser'), findsOneWidget);
     expect(find.text('Appearance'), findsOneWidget);
-    expect(find.text('Notifications'), findsOneWidget);
+    expect(find.text('Notifications'), findsNWidgets(2));
 
-    await tester.tap(find.bySemanticsLabel('Chats'));
+    await tester.tap(find.byIcon(Icons.chat_bubble_outline_rounded));
     await tester.pumpAndSettle();
     expect(find.text('Private conversations, on a timer.'), findsOneWidget);
   });
