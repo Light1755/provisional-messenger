@@ -74,20 +74,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('@testuser'), findsOneWidget);
 
-    final profileScroll = find.byType(Scrollable).last;
-    await tester.dragUntilVisible(
-      find.text('Appearance'),
-      profileScroll,
-      const Offset(0, -160),
-    );
+    final profileList = find.byKey(const ValueKey('profile-list'));
+    await tester.drag(profileList, const Offset(0, -300));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Appearance'), findsOneWidget);
 
-    await tester.dragUntilVisible(
-      find.text('Notifications').first,
-      profileScroll,
-      const Offset(0, -160),
-    );
+    await tester.drag(profileList, const Offset(0, -260));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Notifications'), findsNWidgets(2));
 
