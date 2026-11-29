@@ -520,6 +520,39 @@ class ChatMessage {
       reactions: reactions,
     );
   }
+
+  /// Refreshes the quote metadata when the message being replied to changes.
+  ChatMessage mergeReplyTarget(ChatMessage target) {
+    if (replyToId != target.id) return this;
+    return ChatMessage(
+      id: id,
+      conversationId: conversationId,
+      senderId: senderId,
+      senderUsername: senderUsername,
+      senderAccent: senderAccent,
+      kind: kind,
+      body: body,
+      attachmentName: attachmentName,
+      attachmentMime: attachmentMime,
+      attachmentSize: attachmentSize,
+      durationMs: durationMs,
+      clientId: clientId,
+      createdAt: createdAt,
+      isMine: isMine,
+      localBytes: localBytes,
+      isRead: isRead,
+      status: status,
+      replyToId: replyToId,
+      replyToBody: target.isDeleted ? null : target.body,
+      replyToKind: target.kind.dbValue,
+      replyToSenderId: target.senderId,
+      replyToSenderUsername: target.senderUsername,
+      editedAt: editedAt,
+      deletedAt: deletedAt,
+      deliveredAt: deliveredAt,
+      reactions: reactions,
+    );
+  }
 }
 
 class AttachmentPayload {
