@@ -685,7 +685,27 @@ class _ConversationScreenState extends State<ConversationScreen>
 
     final index = _messages.indexWhere((message) => message.id == id);
     if (index < 0) {
-      // The message may not be loaded yet; a normal page sync is sufficient.
+      // The target may be outside the loaded pages while one of its replies is
+      // visible. Update those cached previews directly before the page sync.
+      final me = _app.me;
+      if (me != null) {
+        final target = ChatMessage.fromRecord(
+          record,
+          myId: me.id,
+          myUsername: me.username,
+          myAccent: me.accent,
+          partnerUsername:
+              _detail?.partnerUsername ?? widget.partnerUsername ?? '',
+          partnerAccent: _detail?.partnerAccent ?? widget.partnerAccent,
+        );
+        var changed = false;
+        final merged = _messages.map((message) {
+          if (message.replyToId != id) return message;
+          changed = true;
+          return message.mergeReplyTarget(target);
+        }).toList(growable: false);
+        if (changed) setState(() => _messages = merged);
+      }
       _scheduleMessageSync();
       return;
     }
