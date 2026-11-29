@@ -1,6 +1,6 @@
 # Privacy notice
 
-Effective 25 November 2026
+Effective 29 November 2026
 
 Provisional Messenger is a two-person messenger where conversations expire or are burned. This notice describes the data handled by the app and by the services it uses. It applies to the self-hosted code in this repository. Whoever deploys a copy is responsible for that deployment and should publish their own contact details.
 
