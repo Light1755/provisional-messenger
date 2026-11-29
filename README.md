@@ -180,10 +180,11 @@ supabase/
   migrations/20261126000000_fixes.sql idempotent live-project update
   migrations/20261129180000_presence_privacy.sql remove direct presence-table reads
   migrations/20261129181000_serialize_message_writes.sql serialize per-chat send limits
+  migrations/20261129182000_presence_profile_guard.sql prevent stale sessions refreshing expired profiles
 .github/workflows/                  CI, Pages deploy, Supabase keep-alive
 ```
 
-`supabase/setup.sql` and `migrations/20261124000000_init.sql` are the complete installer for fresh projects. For an existing project managed with migrations, apply pending files in timestamp order. `migrations/20261126000000_fixes.sql` updates projects installed from the first release; the later messaging and inactivity migrations add those features. `migrations/20261129180000_presence_privacy.sql` removes direct table access to presence metadata, and `migrations/20261129181000_serialize_message_writes.sql` serializes concurrent sends so per-chat message and attachment limits cannot race. The updated full installer already includes both changes.
+`supabase/setup.sql` and `migrations/20261124000000_init.sql` are the complete installer for fresh projects. For an existing project managed with migrations, apply pending files in timestamp order. `migrations/20261126000000_fixes.sql` updates projects installed from the first release; the later messaging and inactivity migrations add those features. `migrations/20261129180000_presence_privacy.sql` removes direct table access to presence metadata, and `migrations/20261129181000_serialize_message_writes.sql` serializes concurrent sends so per-chat message and attachment limits cannot race. `migrations/20261129182000_presence_profile_guard.sql` prevents an expired anonymous session from recreating presence after its profile has been released. The updated full installer includes these protections.
 
 ## Limits
 
