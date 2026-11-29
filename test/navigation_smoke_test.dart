@@ -70,12 +70,15 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.byKey(const ValueKey('nav-profile')));
+    final profileNav = find.byKey(const ValueKey('nav-profile'));
+    await tester.tap(profileNav);
     await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<Semantics>(profileNav).properties.selected, isTrue);
     expect(find.text('@testuser'), findsOneWidget);
 
     final profileList = find.byKey(const ValueKey('profile-list'));
-    await tester.drag(profileList, const Offset(0, -300));
+    expect(profileList.hitTestable(), findsOneWidget);
+    await tester.drag(profileList, const Offset(0, -450));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Appearance'), findsOneWidget);
     expect(find.text('Notifications'), findsNWidgets(2));
