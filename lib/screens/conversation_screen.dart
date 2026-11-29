@@ -492,14 +492,23 @@ class _ConversationScreenState extends State<ConversationScreen>
         for (final message in _messages)
           if (message.localBytes != null) message.id: message.localBytes!,
       };
-      final merged = list
-          .map(
-            (message) => message.localBytes == null &&
-                    cached.containsKey(message.id)
-                ? message.copyWith(localBytes: cached[message.id])
-                : message,
-          )
-          .toList(growable: true);
+      final alreadyRead = <String>{
+        for (final message in _messages)
+          if (message.isRead) message.id,
+      };
+      final merged = list.map((message) {
+        var current = message;
+        final bytes = cached[message.id];
+        if (current.localBytes == null && bytes != null) {
+          current = current.copyWith(localBytes: bytes);
+        }
+        // Read receipts are monotonic; a fetch started before the receipt
+        // event must not downgrade a message already marked read locally.
+        if (!current.isRead && alreadyRead.contains(message.id)) {
+          current = current.copyWith(isRead: true);
+        }
+        return current;
+      }).toList(growable: true);
 
       // Keep optimistic sends that the server does not know about yet.
       for (final pending in _messages) {
