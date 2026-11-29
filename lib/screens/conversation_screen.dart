@@ -738,7 +738,9 @@ class _ConversationScreenState extends State<ConversationScreen>
       final current = _messages[index];
       final updated = current.copyWith(
         reactions: refreshed.reactions,
-        isRead: refreshed.isRead,
+        // A concurrent read receipt is monotonic; a stale reaction fetch must
+        // never downgrade a message that the UI already marked as read.
+        isRead: current.isRead || refreshed.isRead,
       );
       setState(() {
         _messages = [..._messages]..[index] = updated;
