@@ -16,7 +16,7 @@ class _TestAppState extends AppState {
   });
 
   @override
-  Profile? get me => const Profile(
+  Profile? get me => Profile(
         id: 'test-user',
         username: 'testuser',
         accent: 0,
