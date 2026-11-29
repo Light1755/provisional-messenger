@@ -336,12 +336,24 @@ create policy message_reactions_select on public.message_reactions
 for select to authenticated
 using (public.can_access_message(message_id));
 
--- Presence contains only an opaque user id and a timestamp, so any signed-in
--- client may read it and decide whether its partner is online.
+-- Presence is visible only to the other participant in a shared, active chat.
+-- The partner-presence RPC applies the same boundary for normal app requests.
 drop policy if exists user_presence_select on public.user_presence;
 create policy user_presence_select on public.user_presence
 for select to authenticated
-using (true);
+using (
+  exists (
+    select 1
+    from public.conversation_members mine
+    join public.conversation_members partner
+      on partner.conversation_id = mine.conversation_id
+    join public.conversations c
+      on c.id = mine.conversation_id and c.expires_at > now()
+    where mine.user_id = auth.uid()
+      and partner.user_id = user_presence.user_id
+      and partner.user_id <> auth.uid()
+  )
+);
 
 -- All writes go through the SECURITY DEFINER RPCs below. Direct table writes
 -- are denied, which keeps validation and cascading deletes in one place.
