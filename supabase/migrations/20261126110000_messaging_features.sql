@@ -129,11 +129,24 @@ create policy message_reactions_select on public.message_reactions
 for select to authenticated
 using (public.can_access_message(message_id));
 
--- Presence is only an opaque user id and a timestamp.
+-- Presence is visible only to the other participant in a shared, active chat.
+-- The partner-presence RPC applies the same boundary for normal app requests.
 drop policy if exists user_presence_select on public.user_presence;
 create policy user_presence_select on public.user_presence
 for select to authenticated
-using (true);
+using (
+  exists (
+    select 1
+    from public.conversation_members mine
+    join public.conversation_members partner
+      on partner.conversation_id = mine.conversation_id
+    join public.conversations c
+      on c.id = mine.conversation_id and c.expires_at > now()
+    where mine.user_id = auth.uid()
+      and partner.user_id = user_presence.user_id
+      and partner.user_id <> auth.uid()
+  )
+);
 
 revoke all on public.message_reactions from anon, authenticated;
 revoke all on public.user_presence from anon, authenticated;
