@@ -13,7 +13,7 @@ The client is Flutter. The server is Supabase: Postgres, anonymous auth, Realtim
 - One profile per device: after a username is created there is no logout or start-over option. Burning the profile is the only way that device can create another username.
 - One live conversation per pair. Starting a chat with the same person opens the existing one.
 - Text messages up to 4,000 characters.
-- Photos, arbitrary files, and recorded voice notes. One attachment can be up to 5 MB.
+- Photos, arbitrary files, and recorded voice notes. One attachment can be up to 20 MB.
 - Realtime message delivery with a 15-second polling fallback.
 - Read receipts that do not loop between two open clients.
 - Optimistic sends and a retry action for failed messages.
@@ -185,7 +185,7 @@ supabase/
 
 ## Limits
 
-- Attachment size: 5 MB, enforced in the client and in Postgres.
+- Attachment size: 20 MB, enforced in the client and in Postgres.
 - Message length: 4,000 characters.
 - Voice recording: 2 minutes 15 seconds on web, 10 minutes on native builds.
 - Message page: 100 at a time. Older pages load with the button at the top of a chat.

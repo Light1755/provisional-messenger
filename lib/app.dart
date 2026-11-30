@@ -88,6 +88,10 @@ class _ProvisionalAppState extends State<ProvisionalApp> {
       await Supabase.initialize(
         url: url,
         publishableKey: key,
+        // Keep realtime alive while paused when the OS allows background
+        // execution; it rejoins automatically when resumed. Full background
+        // notifications still need push delivery when Android closes the app.
+        realtimeLifecycleOptions: const RealtimeLifecycleOptions.manual(),
         authOptions: const FlutterAuthClientOptions(
           autoRefreshToken: true,
           persistSession: true,

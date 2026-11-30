@@ -99,7 +99,7 @@ create table if not exists public.messages (
       attachment_name is not null
       and attachment_mime is not null
       and attachment_size is not null
-      and attachment_size between 1 and 5242880
+      and attachment_size between 1 and 20971520
     )
   ),
   constraint messages_voice_duration check (
@@ -118,7 +118,7 @@ create index if not exists messages_conversation_created_idx
 create table if not exists public.message_attachments (
   message_id uuid primary key references public.messages (id) on delete cascade,
   data bytea not null,
-  constraint message_attachments_size check (octet_length(data) between 1 and 5242880)
+  constraint message_attachments_size check (octet_length(data) between 1 and 20971520)
 );
 
 -- One reaction per (message, user, emoji). Cascade on both sides so burning a
@@ -963,10 +963,10 @@ begin
     raise exception 'invalid_voice_mime' using errcode = '22023';
   end if;
 
-  -- Reject oversized payloads before decoding. 5 MiB needs at most 7,069,056
+  -- Reject oversized payloads before decoding. 20 MiB needs at most 27,962,028
   -- base64 characters (ceil(bytes / 3) * 4). Without this guard a caller could
   -- make the database allocate tens of megabytes before the byte-size check.
-  if length(p_data_base64) > 7069056 then
+  if length(p_data_base64) > 27962028 then
     raise exception 'attachment_too_large' using errcode = '22023';
   end if;
 
@@ -978,7 +978,7 @@ begin
   end;
 
   v_size := octet_length(v_data);
-  if v_size < 1 or v_size > 5242880 then
+  if v_size < 1 or v_size > 20971520 then
     raise exception 'attachment_too_large' using errcode = '22023';
   end if;
 
@@ -993,7 +993,7 @@ begin
   end if;
 
   -- Bound both the row count and stored payload bytes. The per-file limit is
-  -- still 5 MiB; this cap stops one long-lived chat from exhausting the project.
+  -- still 20 MiB; this cap stops one long-lived chat from exhausting the project.
   select count(*) into v_count
   from public.messages
   where conversation_id = p_conversation_id;

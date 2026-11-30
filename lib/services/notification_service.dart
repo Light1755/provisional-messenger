@@ -75,6 +75,9 @@ class NotificationService {
             );
       }
       _ready = true;
+      // Android 13+ denies notifications until POST_NOTIFICATIONS is granted.
+      // Ask once during app startup instead of leaving the system permission off.
+      unawaited(requestPermission());
     } catch (_) {
       // Notifications are best-effort; chat still works.
     }
