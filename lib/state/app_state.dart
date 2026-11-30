@@ -17,7 +17,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     required this.client,
     required this.prefs,
     required this.themeMode,
-  }) : api = Api(client), notifications = NotificationService(prefs: prefs) {
+  })  : api = Api(client),
+        notifications = NotificationService(prefs: prefs) {
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -175,7 +176,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         if (!await _renewSession()) rethrow;
         if (_disposed) throw StateError('AppState disposed');
         profile = await api.createProfile(username);
-      } else if (raw.contains('profile_exists') || raw.contains('username_taken')) {
+      } else if (raw.contains('profile_exists') ||
+          raw.contains('username_taken')) {
         // The insert can commit even when its response is lost. If the retry is
         // told the profile already exists, adopt it instead of leaving onboarding
         // stuck on an error until an app restart. If another session owns the
@@ -430,7 +432,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       table: 'messages',
       callback: (payload) {
         _scheduleRefresh();
-        _notifyIncomingMessage(payload.newRecord);
+        unawaited(_notifyIncomingMessage(payload.newRecord));
       },
     );
     channel.onPostgresChanges(
@@ -469,17 +471,45 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _inboxChannel = channel;
   }
 
-  void _notifyIncomingMessage(Map<String, dynamic> record) {
+  Future<void> _notifyIncomingMessage(Map<String, dynamic> record) async {
     final me = _me;
     final conversationId = record['conversation_id']?.toString();
     final senderId = record['sender_id']?.toString();
-    if (me == null || conversationId == null || senderId == null || senderId == me.id) return;
-    unawaited(notifications.notify(
+    if (me == null ||
+        conversationId == null ||
+        senderId == null ||
+        senderId == me.id) {
+      return;
+    }
+
+    var username = conversationById(conversationId)?.partnerUsername;
+    username ??= record['sender_username']?.toString();
+    if (username == null) {
+      try {
+        final profile = await client
+            .from('profiles')
+            .select('username')
+            .eq('id', senderId)
+            .maybeSingle();
+        username = profile?['username']?.toString();
+      } catch (_) {
+        // Fall back to a neutral sender label; notifications remain best-effort.
+      }
+    }
+
+    final kind = record['kind']?.toString() ?? 'text';
+    final body = NotificationService.messageNotificationBody(
+      username: username ?? 'unknown',
+      kind: kind,
+      message: record['body']?.toString(),
+      attachmentMime: record['attachment_mime']?.toString(),
+    );
+    await notifications.notify(
       kind: NotificationKind.message,
       conversationId: conversationId,
       title: 'New message',
-      body: 'Private one-to-one chat',
-    ));
+      body: body,
+    );
   }
 
   void _notifyReadReceipt(Map<String, dynamic> record) {

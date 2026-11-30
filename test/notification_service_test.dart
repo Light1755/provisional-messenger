@@ -22,6 +22,37 @@ void main() {
       expect(service.isQuietNow(DateTime(2026, 1, 1, 18)), isFalse);
     });
 
+    test('message notification uses username and message or attachment label',
+        () {
+      expect(
+        NotificationService.messageNotificationBody(
+          username: 'alice',
+          kind: 'text',
+          message: 'hello there',
+          attachmentMime: null,
+        ),
+        'alice "hello there"',
+      );
+      expect(
+        NotificationService.messageNotificationBody(
+          username: 'alice',
+          kind: 'file',
+          message: null,
+          attachmentMime: 'image/jpeg',
+        ),
+        'alice "send a photo"',
+      );
+      expect(
+        NotificationService.messageNotificationBody(
+          username: 'alice',
+          kind: 'file',
+          message: null,
+          attachmentMime: 'application/pdf',
+        ),
+        'alice "send a file"',
+      );
+    });
+
     test('per-chat mute persists', () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();

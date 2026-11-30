@@ -10,8 +10,9 @@ enum NotificationKind { message, typing, readReceipt }
 /// Local notifications plus persistent per-chat and quiet-hours settings.
 ///
 /// Chats remain private one-to-one conversations. No mentions or group
-/// notifications exist, and message bodies are not written to logs or shown in
-/// notification text.
+/// notifications exist. Message notifications show `username "message"`, or
+/// `username "send a photo"` / `username "send a file"`; message bodies are
+/// never written to logs.
 class NotificationService {
   NotificationService({required SharedPreferences prefs}) : _prefs = prefs;
 
@@ -26,14 +27,32 @@ class NotificationService {
 
   static const _channelId = 'private_chats';
   static const _channelName = 'Private chats';
-  static const _channelDescription = 'New messages and receipts in private chats';
+  static const _channelDescription =
+      'New messages and receipts in private chats';
 
   final SharedPreferences _prefs;
-  final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
+  final FlutterLocalNotificationsPlugin _plugin =
+      FlutterLocalNotificationsPlugin();
   bool _ready = false;
   final Set<String> _muted = <String>{};
 
-  bool get notificationsEnabled => _prefs.getBool(notificationsEnabledKey) ?? true;
+  static String messageNotificationBody({
+    required String username,
+    required String kind,
+    required String? message,
+    required String? attachmentMime,
+  }) {
+    final sender = username.trim().isEmpty ? 'unknown' : username.trim();
+    if (kind != 'text') {
+      final isPhoto = kind == 'file' &&
+          (attachmentMime?.toLowerCase().startsWith('image/') ?? false);
+      return '$sender "${isPhoto ? 'send a photo' : 'send a file'}"';
+    }
+    return '$sender "${message?.trim() ?? ''}"';
+  }
+
+  bool get notificationsEnabled =>
+      _prefs.getBool(notificationsEnabledKey) ?? true;
   bool get notifyNewMessages => _prefs.getBool(notifyNewMessagesKey) ?? true;
   bool get notifyTyping => _prefs.getBool(notifyTypingKey) ?? false;
   bool get notifyReadReceipts => _prefs.getBool(notifyReadReceiptsKey) ?? false;
@@ -64,7 +83,8 @@ class NotificationService {
       );
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
         await _plugin
-            .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+            .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>()
             ?.createNotificationChannel(
               const AndroidNotificationChannel(
                 _channelId,
@@ -89,7 +109,8 @@ class NotificationService {
       if (status.isGranted) return true;
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
         return await _plugin
-                .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+                .resolvePlatformSpecificImplementation<
+                    AndroidFlutterLocalNotificationsPlugin>()
                 ?.requestNotificationsPermission() ??
             false;
       }
@@ -109,19 +130,26 @@ class NotificationService {
     return minutes >= start || minutes < end;
   }
 
-  Future<void> setNotificationsEnabled(bool value) => _setBool(notificationsEnabledKey, value);
-  Future<void> setNotifyNewMessages(bool value) => _setBool(notifyNewMessagesKey, value);
+  Future<void> setNotificationsEnabled(bool value) =>
+      _setBool(notificationsEnabledKey, value);
+  Future<void> setNotifyNewMessages(bool value) =>
+      _setBool(notifyNewMessagesKey, value);
   Future<void> setNotifyTyping(bool value) => _setBool(notifyTypingKey, value);
-  Future<void> setNotifyReadReceipts(bool value) => _setBool(notifyReadReceiptsKey, value);
-  Future<void> setQuietHoursEnabled(bool value) => _setBool(quietHoursEnabledKey, value);
+  Future<void> setNotifyReadReceipts(bool value) =>
+      _setBool(notifyReadReceiptsKey, value);
+  Future<void> setQuietHoursEnabled(bool value) =>
+      _setBool(quietHoursEnabledKey, value);
 
-  Future<void> setQuietHours({int startMinutes = 22 * 60, int endMinutes = 7 * 60}) async {
+  Future<void> setQuietHours(
+      {int startMinutes = 22 * 60, int endMinutes = 7 * 60}) async {
     await _prefs.setInt(quietStartMinutesKey, startMinutes.clamp(0, 1439));
     await _prefs.setInt(quietEndMinutesKey, endMinutes.clamp(0, 1439));
   }
 
-  Future<void> setQuietStartMinutes(int minutes) => _prefs.setInt(quietStartMinutesKey, minutes.clamp(0, 1439));
-  Future<void> setQuietEndMinutes(int minutes) => _prefs.setInt(quietEndMinutesKey, minutes.clamp(0, 1439));
+  Future<void> setQuietStartMinutes(int minutes) =>
+      _prefs.setInt(quietStartMinutesKey, minutes.clamp(0, 1439));
+  Future<void> setQuietEndMinutes(int minutes) =>
+      _prefs.setInt(quietEndMinutesKey, minutes.clamp(0, 1439));
 
   Future<void> setConversationMuted(String conversationId, bool muted) async {
     if (muted) {
@@ -138,11 +166,23 @@ class NotificationService {
     required String title,
     required String body,
   }) async {
-    if (!notificationsEnabled || isMuted(conversationId) || isQuietNow(DateTime.now())) return;
-    if (kind == NotificationKind.message && !notifyNewMessages) return;
-    if (kind == NotificationKind.typing && !notifyTyping) return;
-    if (kind == NotificationKind.readReceipt && !notifyReadReceipts) return;
-    if (!_ready) await init();
+    if (!notificationsEnabled ||
+        isMuted(conversationId) ||
+        isQuietNow(DateTime.now())) {
+      return;
+    }
+    if (kind == NotificationKind.message && !notifyNewMessages) {
+      return;
+    }
+    if (kind == NotificationKind.typing && !notifyTyping) {
+      return;
+    }
+    if (kind == NotificationKind.readReceipt && !notifyReadReceipts) {
+      return;
+    }
+    if (!_ready) {
+      await init();
+    }
 
     final channelId = switch (kind) {
       NotificationKind.message => _channelId,
