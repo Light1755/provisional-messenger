@@ -1,18 +1,43 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../data/models.dart';
 import 'ui.dart';
 
-enum _MessageAction { reply, forward, react, edit, delete }
+enum _MessageAction { copy, reply, forward, react, edit, delete }
 
 const _waveHeights = <double>[
-  .28, .52, .38, .74, .46, .9, .58, .34, .68, .48, .82, .4,
-  .62, .94, .5, .72, .36, .6, .88, .44, .7, .32, .56, .78,
+  .28,
+  .52,
+  .38,
+  .74,
+  .46,
+  .9,
+  .58,
+  .34,
+  .68,
+  .48,
+  .82,
+  .4,
+  .62,
+  .94,
+  .5,
+  .72,
+  .36,
+  .6,
+  .88,
+  .44,
+  .7,
+  .32,
+  .56,
+  .78,
 ];
 
 class MessageBubble extends StatelessWidget {
@@ -61,7 +86,13 @@ class MessageBubble extends StatelessWidget {
 
   bool get _deleted => message.isDeleted;
 
+  bool get _canCopy =>
+      !_deleted &&
+      message.kind == MessageKind.text &&
+      (message.body?.isNotEmpty ?? false);
+
   bool get _hasActions =>
+      _canCopy ||
       onReply != null ||
       onForward != null ||
       onEdit != null ||
@@ -70,8 +101,27 @@ class MessageBubble extends StatelessWidget {
 
   List<MessageReaction> get _reactions => message.reactions;
 
+  Future<void> _copyMessage(ScaffoldMessengerState messenger) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: message.body ?? ''));
+      if (!messenger.mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Message copied'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    } catch (_) {
+      if (!messenger.mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text("Couldn't copy message")),
+      );
+    }
+  }
+
   void _showActions(BuildContext context) {
     final actions = <_MessageAction>[
+      if (_canCopy) _MessageAction.copy,
       if (onReply != null) _MessageAction.reply,
       if (onForward != null && !_deleted) _MessageAction.forward,
       if (onReact != null && !_deleted) _MessageAction.react,
@@ -85,6 +135,7 @@ class MessageBubble extends StatelessWidget {
     ];
     if (actions.isEmpty) return;
 
+    final messenger = ScaffoldMessenger.of(context);
     unawaited(
       showAppSheet<_MessageAction>(
         context,
@@ -106,6 +157,8 @@ class MessageBubble extends StatelessWidget {
       ).then((action) {
         if (action == null) return;
         switch (action) {
+          case _MessageAction.copy:
+            unawaited(_copyMessage(messenger));
           case _MessageAction.reply:
             onReply?.call();
           case _MessageAction.forward:
@@ -123,6 +176,8 @@ class MessageBubble extends StatelessWidget {
 
   IconData _actionIcon(_MessageAction action) {
     switch (action) {
+      case _MessageAction.copy:
+        return Icons.copy_rounded;
       case _MessageAction.reply:
         return Icons.reply_rounded;
       case _MessageAction.forward:
@@ -138,6 +193,8 @@ class MessageBubble extends StatelessWidget {
 
   String _actionLabel(_MessageAction action) {
     switch (action) {
+      case _MessageAction.copy:
+        return 'Copy message';
       case _MessageAction.reply:
         return 'Reply';
       case _MessageAction.forward:
@@ -199,15 +256,15 @@ class MessageBubble extends StatelessWidget {
           ? const EdgeInsets.all(4)
           : const EdgeInsets.fromLTRB(13, 9, 13, 7),
       child: Column(
-        crossAxisAlignment: mine
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
+        crossAxisAlignment:
+            mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           if (replyQuote != null) replyQuote,
           _content(context, foreground, muted),
           if (reactionChips != null) reactionChips,
-          SizedBox(height: message.isImage && message.localBytes != null ? 5 : 3),
+          SizedBox(
+              height: message.isImage && message.localBytes != null ? 5 : 3),
           Padding(
             padding: EdgeInsets.symmetric(
               horizontal: message.isImage && message.localBytes != null ? 6 : 0,
@@ -227,9 +284,8 @@ class MessageBubble extends StatelessWidget {
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
-        mainAxisAlignment: mine
-            ? MainAxisAlignment.end
-            : MainAxisAlignment.start,
+        mainAxisAlignment:
+            mine ? MainAxisAlignment.end : MainAxisAlignment.start,
         children: [
           if (!mine) ...[
             SizedBox(
@@ -267,8 +323,7 @@ class MessageBubble extends StatelessWidget {
     final sender = message.replyToSenderUsername;
     final body = message.replyToBody;
     final label = sender == null || sender.isEmpty ? 'Original' : sender;
-    final preview =
-        body == null || body.trim().isEmpty ? 'Attachment' : body;
+    final preview = body == null || body.trim().isEmpty ? 'Attachment' : body;
     return Container(
       margin: const EdgeInsets.only(bottom: 7),
       padding: const EdgeInsets.fromLTRB(9, 6, 9, 6),
@@ -370,14 +425,17 @@ class MessageBubble extends StatelessWidget {
     }
     switch (message.kind) {
       case MessageKind.text:
-        return Text(
-          message.body ?? '',
+        return _LinkifiedMessage(
+          text: message.body ?? '',
           style: TextStyle(
             color: foreground,
             fontSize: 15.5,
             height: 1.34,
             letterSpacing: -.1,
           ),
+          linkColor: message.isMine
+              ? foreground
+              : Theme.of(context).colorScheme.primary,
         );
       case MessageKind.voice:
         return _voiceContent(context, foreground, muted);
@@ -392,8 +450,8 @@ class MessageBubble extends StatelessWidget {
     final total = message.durationMs ?? 0;
     final positionMs = isPlaying
         ? playbackPosition.inMilliseconds
-              .clamp(0, total <= 0 ? 1 : total)
-              .toInt()
+            .clamp(0, total <= 0 ? 1 : total)
+            .toInt()
         : 0;
     final progress = total <= 0 ? 0.0 : positionMs / total;
 
@@ -457,9 +515,7 @@ class MessageBubble extends StatelessWidget {
               children: [
                 Text(
                   formatDuration(
-                    isPlaying
-                        ? positionMs
-                        : total.clamp(0, 3599999).toInt(),
+                    isPlaying ? positionMs : total.clamp(0, 3599999).toInt(),
                   ),
                   style: TextStyle(
                     color: foreground,
@@ -746,6 +802,176 @@ class MessageBubble extends StatelessWidget {
   }
 }
 
+final RegExp _linkPattern = RegExp(
+  r'(?:https?://|www\.)[^\s<>"]+',
+  caseSensitive: false,
+);
+
+const String _trailingLinkPunctuation = '.,!?;:\'"';
+
+class _LinkifiedMessage extends StatefulWidget {
+  const _LinkifiedMessage({
+    required this.text,
+    required this.style,
+    required this.linkColor,
+  });
+
+  final String text;
+  final TextStyle style;
+  final Color linkColor;
+
+  @override
+  State<_LinkifiedMessage> createState() => _LinkifiedMessageState();
+}
+
+class _LinkifiedMessageState extends State<_LinkifiedMessage> {
+  final List<TapGestureRecognizer> _recognizers = [];
+  List<InlineSpan> _spans = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuildSpans();
+  }
+
+  @override
+  void didUpdateWidget(covariant _LinkifiedMessage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text ||
+        oldWidget.style != widget.style ||
+        oldWidget.linkColor != widget.linkColor) {
+      _rebuildSpans();
+    }
+  }
+
+  @override
+  void dispose() {
+    _clearRecognizers();
+    super.dispose();
+  }
+
+  void _clearRecognizers() {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  void _rebuildSpans() {
+    _clearRecognizers();
+    final spans = <InlineSpan>[];
+    final linkStyle = widget.style.copyWith(
+      color: widget.linkColor,
+      decoration: TextDecoration.underline,
+      decorationColor: widget.linkColor,
+    );
+    var last = 0;
+
+    for (final match in _linkPattern.allMatches(widget.text)) {
+      final rawMatch = match.group(0) ?? '';
+      if (rawMatch.isEmpty) continue;
+      final linkText = _trimTrailingLinkPunctuation(rawMatch);
+      if (linkText.isEmpty) continue;
+
+      if (match.start > last) {
+        spans.add(TextSpan(text: widget.text.substring(last, match.start)));
+      }
+
+      final recognizer = TapGestureRecognizer()
+        ..onTap = () => unawaited(_openLink(linkText));
+      _recognizers.add(recognizer);
+      spans.add(
+        TextSpan(
+          text: linkText,
+          style: linkStyle,
+          recognizer: recognizer,
+          mouseCursor: SystemMouseCursors.click,
+        ),
+      );
+
+      final trailing = rawMatch.substring(linkText.length);
+      if (trailing.isNotEmpty) spans.add(TextSpan(text: trailing));
+      last = match.end;
+    }
+
+    if (last < widget.text.length) {
+      spans.add(TextSpan(text: widget.text.substring(last)));
+    }
+    _spans = spans;
+  }
+
+  Future<void> _openLink(String rawUrl) async {
+    final uri = Uri.tryParse(_linkTarget(rawUrl));
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      _showLinkError();
+      return;
+    }
+
+    try {
+      final opened = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened) _showLinkError();
+    } catch (_) {
+      _showLinkError();
+    }
+  }
+
+  void _showLinkError() {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text("Couldn't open link")),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SelectableText.rich(TextSpan(style: widget.style, children: _spans));
+  }
+}
+
+String _linkTarget(String rawUrl) {
+  final lower = rawUrl.toLowerCase();
+  if (lower.startsWith('http://') || lower.startsWith('https://')) {
+    return rawUrl;
+  }
+  return 'https://$rawUrl';
+}
+
+String _trimTrailingLinkPunctuation(String value) {
+  var trimmed = value;
+  while (trimmed.isNotEmpty) {
+    final last = trimmed[trimmed.length - 1];
+    if (_trailingLinkPunctuation.contains(last)) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+      continue;
+    }
+    if (last == ')' &&
+        _occurrences(trimmed, '(') < _occurrences(trimmed, ')')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+      continue;
+    }
+    if (last == ']' &&
+        _occurrences(trimmed, '[') < _occurrences(trimmed, ']')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+      continue;
+    }
+    if (last == '}' &&
+        _occurrences(trimmed, '{') < _occurrences(trimmed, '}')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+      continue;
+    }
+    break;
+  }
+  return trimmed;
+}
+
+int _occurrences(String value, String needle) =>
+    needle.isEmpty ? 0 : value.split(needle).length - 1;
+
 class _MessageActionTile extends StatelessWidget {
   const _MessageActionTile({
     required this.icon,
@@ -763,14 +989,18 @@ class _MessageActionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final color = danger ? kDanger : scheme.onSurface;
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, size: 20, color: color.withValues(alpha: .8)),
-      title: Text(
-        label,
-        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color),
+    return Material(
+      color: Colors.transparent,
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(icon, size: 20, color: color.withValues(alpha: .8)),
+        title: Text(
+          label,
+          style: TextStyle(
+              fontSize: 14, fontWeight: FontWeight.w600, color: color),
+        ),
+        onTap: onTap,
       ),
-      onTap: onTap,
     );
   }
 }

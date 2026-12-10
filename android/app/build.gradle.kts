@@ -9,13 +9,13 @@ plugins {
 }
 
 // Pinned SDK levels and release identity. The version matches pubspec.yaml
-// (1.1.8+14); the Flutter tool writes the same values into local.properties as
+// (1.1.9+15); the Flutter tool writes the same values into local.properties as
 // flutter.versionCode / flutter.versionName during a normal `flutter build`.
 val appCompileSdk = 37
 val appMinSdk = 24
 val appTargetSdk = 36
-val appVersionCode = 14
-val appVersionName = "1.1.8"
+val appVersionCode = 15
+val appVersionName = "1.1.9"
 
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")

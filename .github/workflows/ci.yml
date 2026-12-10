@@ -266,3 +266,13 @@ jobs:
             echo "$artifact: $size bytes"
             sha256sum "$artifact"
           done
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: provisional-android-v1.1.9
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
